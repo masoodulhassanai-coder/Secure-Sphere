@@ -6,6 +6,7 @@
 
 # 3. Allow only specific files and folders
 !lib/**
+!assets/**
 !pubspec.yaml
 pubspec.lock
 !README.md
