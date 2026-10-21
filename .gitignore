@@ -1,0 +1,23 @@
+# 1. Ignore everything
+*
+
+# 2. Un-ignore directories
+!*/
+
+# 3. Allow only specific files and folders
+!lib/**
+!pubspec.yaml
+pubspec.lock
+!README.md
+!.gitignore
+
+# 4. Hard-block generated folders
+.dart_tool/
+build/
+.idea/
+android/
+ios/
+web/
+windows/
+linux/
+macos/
