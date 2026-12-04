@@ -12,6 +12,7 @@ pubspec.lock
 !README.md
 !.gitignore
 
+lib/config/
 # 4. Hard-block generated folders
 .dart_tool/
 build/
@@ -22,3 +23,6 @@ web/
 windows/
 linux/
 macos/
+
+/android/key.properties
+*.jks
