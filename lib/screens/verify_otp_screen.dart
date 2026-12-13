@@ -17,8 +17,8 @@ class VerifyOtpScreen extends StatefulWidget {
   State<VerifyOtpScreen> createState() => _VerifyOtpScreenState();
 }
 
-// Added WidgetsBindingObserver to detect when app comes back to foreground
-class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingObserver {
+class _VerifyOtpScreenState extends State<VerifyOtpScreen>
+    with WidgetsBindingObserver {
   final _otpController = TextEditingController();
   final _otpFocusNode = FocusNode();
   final _userRepository = UserRepository();
@@ -32,14 +32,16 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
   int _requestId = 0;
   bool _disposed = false;
 
+  // 👈 FIX: hold a reference so we can cancel it on dispose
+  Timer? _refocusTimer;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this); // Register observer
+    WidgetsBinding.instance.addObserver(this);
     _sendInitialOtp();
     _startTimer();
 
-    // Auto-focus the OTP boxes after the screen builds
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _otpFocusNode.requestFocus();
     });
@@ -49,24 +51,43 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
   void dispose() {
     _disposed = true;
     _requestId++;
-    WidgetsBinding.instance.removeObserver(this); // Remove observer
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _refocusTimer?.cancel(); // 👈 FIX
     _otpController.dispose();
     _otpFocusNode.dispose();
     super.dispose();
   }
 
-  // Detect when the user leaves the app (to check email) and comes back
+  // 👈 FIX: more robust refocus on resume — unfocus first, then request,
+  // retried at multiple delays for different OEM keyboards.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      // Force the keyboard to pop up again when returning to the app
-      if (mounted && !_isSendingEmail) {
-        Future.delayed(const Duration(milliseconds: 200), () {
-          if (mounted) _otpFocusNode.requestFocus();
-        });
-      }
-    }
+    if (state != AppLifecycleState.resumed) return;
+    if (_disposed || !mounted || _isSendingEmail) return;
+    _scheduleRefocus(attempt: 0);
+  }
+
+  void _scheduleRefocus({required int attempt}) {
+    if (_disposed || !mounted) return;
+    // Multiple attempts — some Android keyboards need a bit longer after resume.
+    const delays = [300, 600, 1000];
+    if (attempt >= delays.length) return;
+
+    _refocusTimer?.cancel();
+    _refocusTimer = Timer(Duration(milliseconds: delays[attempt]), () {
+      if (_disposed || !mounted) return;
+
+      // Clear stale "focused but keyboard hidden" state, then re-request.
+      _otpFocusNode.unfocus();
+      Future.delayed(const Duration(milliseconds: 60), () {
+        if (_disposed || !mounted) return;
+        _otpFocusNode.requestFocus();
+      });
+
+      // Schedule the next attempt in case this one is dropped.
+      _scheduleRefocus(attempt: attempt + 1);
+    });
   }
 
   Future<void> _sendInitialOtp() async {
@@ -79,9 +100,8 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
 
     setState(() => _isSendingEmail = false);
 
-    // Focus the field once the sending state is done
     Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted) _otpFocusNode.requestFocus();
+      if (mounted && !_disposed) _otpFocusNode.requestFocus();
     });
 
     if (success) {
@@ -160,9 +180,8 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
     setState(() => _isSendingEmail = false);
     if (success) {
       _startTimer();
-      // Re-focus the input after resending
       Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) _otpFocusNode.requestFocus();
+        if (mounted && !_disposed) _otpFocusNode.requestFocus();
       });
       CustomAlert.show(context,
           message: "New OTP sent to your email.", type: 'success');
@@ -185,23 +204,39 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
 
   Widget _buildOtpBoxes() {
     return GestureDetector(
-      onTap: () => _otpFocusNode.requestFocus(),
+      behavior: HitTestBehavior.opaque, // 👈 FIX: taps anywhere on the row work
+      onTap: () {
+        if (_disposed || !mounted) return;
+        // 👈 FIX: unfocus-then-refocus so the keyboard reliably re-opens
+        _otpFocusNode.unfocus();
+        Future.delayed(const Duration(milliseconds: 60), () {
+          if (mounted && !_disposed) _otpFocusNode.requestFocus();
+        });
+      },
       child: Stack(
         alignment: Alignment.center,
         children: [
-          SizedBox(
-            width: 0,
-            height: 0,
-            child: TextField(
-              controller: _otpController,
-              focusNode: _otpFocusNode,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(6),
-                FilteringTextInputFormatter.digitsOnly,
-              ],
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
+          // 👈 FIX: 1x1 + Opacity(0.01) instead of 0x0.
+          // Zero-size fields can't hold keyboard focus after the app is
+          // backgrounded on many Android OEMs (Samsung, Xiaomi, etc.).
+          Positioned(
+            width: 1,
+            height: 1,
+            child: Opacity(
+              opacity: 0.01,
+              child: TextField(
+                controller: _otpController,
+                focusNode: _otpFocusNode,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(6),
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
+                autofocus: true,
+                showCursor: false,
+                enableInteractiveSelection: false,
+                onChanged: (_) => setState(() {}),
+              ),
             ),
           ),
           Row(
@@ -282,7 +317,6 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> with WidgetsBindingOb
                 ),
               ),
               const SizedBox(height: 48),
-
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
                 switchInCurve: Curves.easeOut,
