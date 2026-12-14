@@ -32,7 +32,7 @@ class AboutScreen extends StatelessWidget {
       'image': 'assets/collaborator3.png',
     },
     {
-      'name': 'Abullah Saeed',
+      'name': 'Abdullah Saeed',
       'role': 'Student',
       'image': 'assets/collaborator4.png',
     },
@@ -245,7 +245,7 @@ class AboutScreen extends StatelessWidget {
                           ),
                           child: ClipOval(
                             child: Image.asset(
-                              'assets/images/developer.png', // 👈 Kept your exact path
+                              'assets/persons/developer.png', // 👈 Kept your exact path
                               width: 55,
                               height: 55,
                               fit: BoxFit.cover,
