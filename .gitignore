@@ -23,6 +23,7 @@ web/
 windows/
 linux/
 macos/
+assets/persons/
 
 /android/key.properties
 *.jks
