@@ -65,13 +65,11 @@ class _SteganographyScreenState extends State<SteganographyScreen>
 
   Future<void> _encodeMessage() async {
     if (_coverImage == null) {
-      CustomAlert.show(context,
-          message: "Please select a cover image.", type: 'warning');
+      CustomAlert.show(context, message: "Please select a cover image.", type: 'warning');
       return;
     }
     if (_messageController.text.isEmpty) {
-      CustomAlert.show(context,
-          message: "Please enter a secret message.", type: 'warning');
+      CustomAlert.show(context, message: "Please enter a secret message.", type: 'warning');
       return;
     }
 
@@ -92,17 +90,19 @@ class _SteganographyScreenState extends State<SteganographyScreen>
       } catch (_) {}
 
       if (_appendMode && hadPreviousMessage) {
-        finalMessage =
-        '$existingMessage$_separator${_messageController.text}';
+        finalMessage = '$existingMessage$_separator${_messageController.text}';
       }
 
       if (!_appendMode && hadPreviousMessage) {
+        // Note: Because we set _isEncoding=true, the screen is covered.
+        // We must hide the loading overlay before showing the dialog.
+        setState(() => _isEncoding = false);
+
         final proceed = await _showOverwriteWarning();
         if (!mounted || _disposed || runId != _requestId) return;
-        if (!proceed) {
-          setState(() => _isEncoding = false);
-          return;
-        }
+        if (!proceed) return;
+
+        setState(() => _isEncoding = true); // Re-show overlay
       }
 
       final outputDir = await getApplicationDocumentsDirectory();
@@ -123,22 +123,13 @@ class _SteganographyScreenState extends State<SteganographyScreen>
 
       if (result == null) {
         setState(() => _isEncoding = false);
-        CustomAlert.show(
-          context,
-          message:
-          "Failed to encode. Try a smaller message or a larger image.",
-          type: 'error',
-        );
+        CustomAlert.show(context, message: "Failed to encode. Try a smaller message or a larger image.", type: 'error');
         return;
       }
 
-      // Try to save to gallery, capture success explicitly
       bool savedToGallery = false;
       try {
-        await Gal.putImage(
-          result.path,
-          album: 'Steganography Secure Sphere',
-        );
+        await Gal.putImage(result.path, album: 'Steganography Secure Sphere');
         savedToGallery = true;
       } catch (e) {
         debugPrint("Gallery save failed: $e");
@@ -152,27 +143,22 @@ class _SteganographyScreenState extends State<SteganographyScreen>
         if (!_appendMode) _messageController.clear();
       });
 
-      // Different message for gallery success vs failure
       final String msg;
       final String alertType;
       if (!savedToGallery) {
-        msg =
-        "Message hidden, but could not save to gallery. Use the preview below to save it manually.";
+        msg = "Message hidden, but could not save to gallery. Use the preview below to save it manually.";
         alertType = 'warning';
       } else {
         msg = _appendMode && hadPreviousMessage
             ? "New text appended. Both messages saved to gallery!"
-            : (hadPreviousMessage
-            ? "Message replaced. Old message was overwritten."
-            : "Message hidden and saved to gallery!");
+            : (hadPreviousMessage ? "Message replaced. Old message was overwritten." : "Message hidden and saved to gallery!");
         alertType = 'success';
       }
       CustomAlert.show(context, message: msg, type: alertType);
     } catch (e) {
       if (!mounted || _disposed || runId != _requestId) return;
       setState(() => _isEncoding = false);
-      CustomAlert.show(context,
-          message: "Error: ${e.toString()}", type: 'error');
+      CustomAlert.show(context, message: "Error: ${e.toString()}", type: 'error');
     }
   }
 
@@ -185,45 +171,21 @@ class _SteganographyScreenState extends State<SteganographyScreen>
           children: [
             Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 24),
             SizedBox(width: 8),
-            Text(
-              'Overwrite Message?',
-              style: TextStyle(
-                color: Colors.white,
-                fontFamily: 'Orbitron',
-                fontSize: 16,
-              ),
-            ),
+            Text('Overwrite Message?', style: TextStyle(color: Colors.white, fontFamily: 'Orbitron', fontSize: 16)),
           ],
         ),
         content: const Text(
           "This image already contains a hidden message. Continuing will REPLACE the old message with your new one.\n\nTo keep both, cancel and turn on 'Append to Existing Message'.",
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            color: Colors.white70,
-            fontSize: 13,
-            height: 1.5,
-          ),
+          style: TextStyle(fontFamily: 'Orbitron', color: Colors.white70, fontSize: 13, height: 1.5),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text(
-              'CANCEL',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: SecureSphereColors.paleSlate,
-              ),
-            ),
+            child: const Text('CANCEL', style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'OVERWRITE',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.redAccent,
-              ),
-            ),
+            child: const Text('OVERWRITE', style: TextStyle(fontFamily: 'Orbitron', color: Colors.redAccent)),
           ),
         ],
       ),
@@ -244,8 +206,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
 
   Future<void> _decodeMessage() async {
     if (_imageToDecode == null) {
-      CustomAlert.show(context,
-          message: "Please select an image.", type: 'warning');
+      CustomAlert.show(context, message: "Please select an image.", type: 'warning');
       return;
     }
 
@@ -275,6 +236,37 @@ class _SteganographyScreenState extends State<SteganographyScreen>
     CustomAlert.show(context, message: "Message copied!", type: 'success');
   }
 
+  // 👇 NEW: Full screen loading overlay helper
+  Widget _buildLoadingOverlay(String text) {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.85),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(
+                color: SecureSphereColors.pacificBlue,
+                strokeWidth: 3,
+              ),
+              const SizedBox(height: 24),
+              Text(
+                text,
+                style: TextStyle(
+                  fontFamily: 'Orbitron',
+                  color: SecureSphereColors.white.withValues(alpha: 0.9),
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -284,11 +276,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
         elevation: 0,
         title: const Text(
           'STEGANOGRAPHY',
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            fontSize: 16,
-            color: SecureSphereColors.white,
-          ),
+          style: TextStyle(fontFamily: 'Orbitron', fontSize: 16, color: SecureSphereColors.white),
         ),
         iconTheme: const IconThemeData(color: SecureSphereColors.white),
         bottom: TabBar(
@@ -296,12 +284,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
           indicatorColor: SecureSphereColors.pacificBlue,
           labelColor: SecureSphereColors.pacificBlue,
           unselectedLabelColor: SecureSphereColors.paleSlate,
-          labelStyle: const TextStyle(
-            fontFamily: 'Orbitron',
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-            letterSpacing: 1.0,
-          ),
+          labelStyle: const TextStyle(fontFamily: 'Orbitron', fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.0),
           tabs: const [
             Tab(text: 'HIDE', icon: Icon(Icons.visibility_off, size: 18)),
             Tab(text: 'READ', icon: Icon(Icons.visibility, size: 18)),
@@ -311,8 +294,20 @@ class _SteganographyScreenState extends State<SteganographyScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildEncodeTab(),
-          _buildDecodeTab(),
+          // 👇 Wrapped in Stack for Encode Overlay
+          Stack(
+            children: [
+              _buildEncodeTab(),
+              if (_isEncoding) _buildLoadingOverlay("HIDING MESSAGE IN IMAGE..."),
+            ],
+          ),
+          // 👇 Wrapped in Stack for Decode Overlay
+          Stack(
+            children: [
+              _buildDecodeTab(),
+              if (_isDecoding) _buildLoadingOverlay("EXTRACTING HIDDEN MESSAGE..."),
+            ],
+          ),
         ],
       ),
     );
@@ -330,9 +325,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             decoration: BoxDecoration(
               color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: SecureSphereColors.pacificBlue.withValues(alpha: 0.2),
-              ),
+              border: Border.all(color: SecureSphereColors.pacificBlue.withValues(alpha: 0.2)),
             ),
             child: Row(
               children: [
@@ -340,26 +333,16 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   width: 45,
                   height: 45,
                   decoration: BoxDecoration(
-                    color: SecureSphereColors.pacificBlue
-                        .withValues(alpha: 0.15),
+                    color: SecureSphereColors.pacificBlue.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.visibility_off,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 24,
-                  ),
+                  child: const Icon(Icons.visibility_off, color: SecureSphereColors.pacificBlue, size: 24),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Text(
                     'Hide a secret message inside an image. The image looks identical to the human eye.',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
+                    style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 12, height: 1.4),
                   ),
                 ),
               ],
@@ -386,25 +369,14 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                     children: [
                       const Text(
                         'SHARING HINT',
-                        style: TextStyle(
-                          fontFamily: 'Orbitron',
-                          color: Colors.amber,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                        ),
+                        style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.2),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'When sending the hidden image via WhatsApp, use "Send as Document" (not "Photo"). '
                             'Sending as a photo will compress the image and destroy the hidden message. '
                             'The receiver needs this app to read it.',
-                        style: TextStyle(
-                          fontFamily: 'Orbitron',
-                          color: Colors.amber.withValues(alpha: 0.9),
-                          fontSize: 11,
-                          height: 1.5,
-                        ),
+                        style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber.withValues(alpha: 0.9), fontSize: 11, height: 1.5),
                       ),
                     ],
                   ),
@@ -420,63 +392,41 @@ class _SteganographyScreenState extends State<SteganographyScreen>
               color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: _appendMode
-                    ? SecureSphereColors.pacificBlue.withValues(alpha: 0.4)
-                    : SecureSphereColors.paleSlate.withValues(alpha: 0.1),
+                color: _appendMode ? SecureSphereColors.pacificBlue.withValues(alpha: 0.4) : SecureSphereColors.paleSlate.withValues(alpha: 0.1),
               ),
             ),
             child: SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 12),
               title: const Text(
                 'Append to Existing Message',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.white,
-                  fontSize: 13,
-                ),
+                style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.white, fontSize: 13),
               ),
               subtitle: Text(
-                _appendMode
-                    ? 'New text will be added below the existing message'
-                    : 'New text will replace any existing message',
-                style: const TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.paleSlate,
-                  fontSize: 10,
-                ),
+                _appendMode ? 'New text will be added below the existing message' : 'New text will replace any existing message',
+                style: const TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 10),
               ),
               activeThumbColor: SecureSphereColors.inkBlack,
               activeTrackColor: SecureSphereColors.pacificBlue,
               value: _appendMode,
-              onChanged: _isEncoding
-                  ? null
-                  : (v) => setState(() => _appendMode = v),
+              onChanged: _isEncoding ? null : (v) => setState(() => _appendMode = v),
             ),
           ),
           const SizedBox(height: 20),
 
           const Text(
             'COVER IMAGE',
-            style: TextStyle(
-              fontFamily: 'Orbitron',
-              color: SecureSphereColors.paleSlate,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
+            style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2),
           ),
           const SizedBox(height: 8),
           GestureDetector(
-            onTap: _pickCoverImage,
+            onTap: _isEncoding ? null : _pickCoverImage,
             child: Container(
               height: 180,
               width: double.infinity,
               decoration: BoxDecoration(
                 color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: SecureSphereColors.paleSlate.withValues(alpha: 0.2),
-                ),
+                border: Border.all(color: SecureSphereColors.paleSlate.withValues(alpha: 0.2)),
               ),
               child: _coverImage != null
                   ? ClipRRect(
@@ -486,19 +436,9 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   : const Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.add_photo_alternate,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 40,
-                  ),
+                  Icon(Icons.add_photo_alternate, color: SecureSphereColors.pacificBlue, size: 40),
                   SizedBox(height: 8),
-                  Text(
-                    "Select Cover Image",
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                    ),
-                  ),
+                  Text("Select Cover Image", style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate)),
                 ],
               ),
             ),
@@ -510,21 +450,11 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             children: [
               const Text(
                 'SECRET MESSAGE',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.paleSlate,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                ),
+                style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2),
               ),
               Text(
                 "${_messageController.text.length} chars",
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.paleSlate.withValues(alpha: 0.6),
-                  fontSize: 10,
-                ),
+                style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate.withValues(alpha: 0.6), fontSize: 10),
               ),
             ],
           ),
@@ -533,31 +463,17 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             controller: _messageController,
             maxLines: 4,
             onChanged: (_) => setState(() {}),
-            style: const TextStyle(
-              fontFamily: 'Orbitron',
-              color: SecureSphereColors.white,
-            ),
+            style: const TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.white),
             decoration: InputDecoration(
-              hintText: _appendMode
-                  ? 'This text will be added below the existing message...'
-                  : 'Enter your secret message here...',
-              hintStyle: TextStyle(
-                fontFamily: 'Orbitron',
-                color: SecureSphereColors.paleSlate.withValues(alpha: 0.5),
-              ),
+              hintText: _appendMode ? 'This text will be added below the existing message...' : 'Enter your secret message here...',
+              hintStyle: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate.withValues(alpha: 0.5)),
               filled: true,
               fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
               contentPadding: const EdgeInsets.all(14),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: SecureSphereColors.pacificBlue,
-                  width: 1.5,
-                ),
+                borderSide: const BorderSide(color: SecureSphereColors.pacificBlue, width: 1.5),
               ),
             ),
           ),
@@ -568,26 +484,14 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             height: 52,
             child: ElevatedButton.icon(
               onPressed: _isEncoding ? null : _encodeMessage,
-              icon: Icon(
-                _appendMode ? Icons.add : Icons.lock,
-                color: Colors.black,
-              ),
+              icon: Icon(_appendMode ? Icons.add : Icons.lock, color: Colors.black),
               label: Text(
-                _isEncoding
-                    ? 'HIDING...'
-                    : (_appendMode ? 'APPEND MESSAGE' : 'HIDE MESSAGE'),
-                style: const TextStyle(
-                  fontFamily: 'Orbitron',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Colors.black,
-                ),
+                _appendMode ? 'APPEND MESSAGE' : 'HIDE MESSAGE',
+                style: const TextStyle(fontFamily: 'Orbitron', fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: SecureSphereColors.pacificBlue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -599,27 +503,18 @@ class _SteganographyScreenState extends State<SteganographyScreen>
               decoration: BoxDecoration(
                 color: Colors.greenAccent.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: Colors.greenAccent.withValues(alpha: 0.3),
-                ),
+                border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.3)),
               ),
               child: Column(
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.check_circle,
-                          color: Colors.greenAccent),
+                      const Icon(Icons.check_circle, color: Colors.greenAccent),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _appendMode
-                              ? "Message Appended Successfully"
-                              : "Message Hidden Successfully",
-                          style: const TextStyle(
-                            fontFamily: 'Orbitron',
-                            color: Colors.greenAccent,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          _appendMode ? "Message Appended Successfully" : "Message Hidden Successfully",
+                          style: const TextStyle(fontFamily: 'Orbitron', color: Colors.greenAccent, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -638,18 +533,12 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.photo_library,
-                            color: Colors.greenAccent, size: 16),
+                        Icon(Icons.photo_library, color: Colors.greenAccent, size: 16),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             "Saved to Gallery → Album: 'Steganography Secure Sphere'",
-                            style: TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: Colors.greenAccent,
-                              fontSize: 11,
-                              height: 1.4,
-                            ),
+                            style: TextStyle(fontFamily: 'Orbitron', color: Colors.greenAccent, fontSize: 11, height: 1.4),
                           ),
                         ),
                       ],
@@ -661,28 +550,17 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                     decoration: BoxDecoration(
                       color: Colors.amber.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.3),
-                      ),
+                      border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          color: Colors.amber,
-                          size: 16,
-                        ),
+                        const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 16),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Share as a Document/File on WhatsApp — sending as a Photo will break the hidden message.',
-                            style: TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: Colors.amber.withValues(alpha: 0.9),
-                              fontSize: 10,
-                              height: 1.4,
-                            ),
+                            style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber.withValues(alpha: 0.9), fontSize: 10, height: 1.4),
                           ),
                         ),
                       ],
@@ -691,11 +569,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   const SizedBox(height: 8),
                   Text(
                     "Private copy: ${p.basename(_encodedImage!.path)}",
-                    style: const TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                      fontSize: 10,
-                    ),
+                    style: const TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 10),
                   ),
                 ],
               ),
@@ -718,9 +592,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             decoration: BoxDecoration(
               color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: SecureSphereColors.pacificBlue.withValues(alpha: 0.2),
-              ),
+              border: Border.all(color: SecureSphereColors.pacificBlue.withValues(alpha: 0.2)),
             ),
             child: Row(
               children: [
@@ -728,26 +600,16 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   width: 45,
                   height: 45,
                   decoration: BoxDecoration(
-                    color: SecureSphereColors.pacificBlue
-                        .withValues(alpha: 0.15),
+                    color: SecureSphereColors.pacificBlue.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.visibility,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 24,
-                  ),
+                  child: const Icon(Icons.visibility, color: SecureSphereColors.pacificBlue, size: 24),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Text(
                     'Select an image to reveal any hidden messages inside it.',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
+                    style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 12, height: 1.4),
                   ),
                 ),
               ],
@@ -771,12 +633,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                 Expanded(
                   child: Text(
                     'Only images sent as Documents work. If it was sent as a Photo on WhatsApp, the hidden message was destroyed by compression.',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: Colors.amber.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      height: 1.4,
-                    ),
+                    style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber.withValues(alpha: 0.9), fontSize: 11, height: 1.4),
                   ),
                 ),
               ],
@@ -786,26 +643,18 @@ class _SteganographyScreenState extends State<SteganographyScreen>
 
           const Text(
             'IMAGE WITH HIDDEN MESSAGE',
-            style: TextStyle(
-              fontFamily: 'Orbitron',
-              color: SecureSphereColors.paleSlate,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
+            style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2),
           ),
           const SizedBox(height: 8),
           GestureDetector(
-            onTap: _pickImageToDecode,
+            onTap: _isDecoding ? null : _pickImageToDecode,
             child: Container(
               height: 180,
               width: double.infinity,
               decoration: BoxDecoration(
                 color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: SecureSphereColors.paleSlate.withValues(alpha: 0.2),
-                ),
+                border: Border.all(color: SecureSphereColors.paleSlate.withValues(alpha: 0.2)),
               ),
               child: _imageToDecode != null
                   ? ClipRRect(
@@ -815,19 +664,9 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   : const Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.image,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 40,
-                  ),
+                  Icon(Icons.image, color: SecureSphereColors.pacificBlue, size: 40),
                   SizedBox(height: 8),
-                  Text(
-                    "Select Image to Decode",
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                    ),
-                  ),
+                  Text("Select Image to Decode", style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate)),
                 ],
               ),
             ),
@@ -840,20 +679,13 @@ class _SteganographyScreenState extends State<SteganographyScreen>
             child: ElevatedButton.icon(
               onPressed: _isDecoding ? null : _decodeMessage,
               icon: const Icon(Icons.search, color: Colors.black),
-              label: Text(
-                _isDecoding ? 'SEARCHING...' : 'REVEAL MESSAGE',
-                style: const TextStyle(
-                  fontFamily: 'Orbitron',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Colors.black,
-                ),
+              label: const Text(
+                'REVEAL MESSAGE',
+                style: TextStyle(fontFamily: 'Orbitron', fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: SecureSphereColors.laserGreen,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -866,40 +698,23 @@ class _SteganographyScreenState extends State<SteganographyScreen>
               decoration: BoxDecoration(
                 color: SecureSphereColors.inkBlack,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: SecureSphereColors.pacificBlue.withValues(alpha: 0.3),
-                  width: 1.5,
-                ),
+                border: Border.all(color: SecureSphereColors.pacificBlue.withValues(alpha: 0.3), width: 1.5),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.message,
-                        color: SecureSphereColors.pacificBlue,
-                        size: 16,
-                      ),
+                      const Icon(Icons.message, color: SecureSphereColors.pacificBlue, size: 16),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
                           "HIDDEN MESSAGE",
-                          style: TextStyle(
-                            fontFamily: 'Orbitron',
-                            color: SecureSphereColors.paleSlate,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                          ),
+                          style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.2),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(
-                          Icons.copy,
-                          color: SecureSphereColors.pacificBlue,
-                          size: 16,
-                        ),
+                        icon: const Icon(Icons.copy, color: SecureSphereColors.pacificBlue, size: 16),
                         onPressed: _copyDecodedMessage,
                         tooltip: 'Copy message',
                       ),
@@ -908,12 +723,7 @@ class _SteganographyScreenState extends State<SteganographyScreen>
                   const SizedBox(height: 8),
                   SelectableText(
                     _decodedMessage!,
-                    style: const TextStyle(
-                      color: SecureSphereColors.white,
-                      fontSize: 15,
-                      fontFamily: 'monospace',
-                      height: 1.5,
-                    ),
+                    style: const TextStyle(color: SecureSphereColors.white, fontSize: 15, fontFamily: 'monospace', height: 1.5),
                   ),
                 ],
               ),

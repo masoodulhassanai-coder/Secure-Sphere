@@ -8,6 +8,8 @@ import 'package:flutter_jailbreak_detection/flutter_jailbreak_detection.dart';
 import 'package:percent_indicator/circular_percent_indicator.dart';
 import 'package:disk_space_plus/disk_space_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:safe_device/safe_device.dart';
+import 'package:screen_lock_checker/screen_lock_checker.dart';
 import '../widgets/custom_loader.dart';
 
 class DeviceAuditScreen extends StatefulWidget {
@@ -30,8 +32,8 @@ class _DeviceAuditScreenState extends State<DeviceAuditScreen>
   String _adId = "Analyzing...";
   bool _isJailbroken = false;
 
-  final bool _isDeveloperModeOn = true;
-  final bool _isScreenLockSecure = true;
+  bool _isDeveloperModeOn = false;
+  bool _isScreenLockSecure = false;
 
   Position? _currentPosition;
 
@@ -171,6 +173,28 @@ class _DeviceAuditScreenState extends State<DeviceAuditScreen>
     if (!mounted || _disposed || runId != _auditId) return;
 
     try {
+      _isDeveloperModeOn = await SafeDevice.isDevelopmentModeEnable;
+      if (_isDeveloperModeOn) score -= 15;
+    } catch (e) {
+      debugPrint("Developer mode check error: $e");
+      _isDeveloperModeOn = false;
+    }
+
+    if (!mounted || _disposed || runId != _auditId) return;
+
+    try {
+      final screenLockChecker = ScreenLockChecker();
+      final result = await screenLockChecker.isScreenLockEnabled();
+      _isScreenLockSecure = result ?? false;
+      if (!_isScreenLockSecure) score -= 20;
+    } catch (e) {
+      debugPrint("Screen lock check error: $e");
+      _isScreenLockSecure = false;
+    }
+
+    if (!mounted || _disposed || runId != _auditId) return;
+
+    try {
       final raw = await AdvertisingId.id();
       if (!mounted || _disposed || runId != _auditId) return;
       final parsed = raw?.toString() ?? "";
@@ -211,9 +235,6 @@ class _DeviceAuditScreenState extends State<DeviceAuditScreen>
     } catch (e) {
       debugPrint("Location error: $e");
     }
-
-    if (_isDeveloperModeOn) score -= 15;
-    if (!_isScreenLockSecure) score -= 20;
 
     if (!mounted || _disposed || runId != _auditId) return;
     setState(() {
@@ -466,6 +487,13 @@ class _DeviceAuditScreenState extends State<DeviceAuditScreen>
                   _securityPatch,
                   _securityPatch == "Unknown" ? _warningColor : _safeColor,
                   Icons.system_update,
+                ),
+                _buildDivider(),
+                _buildStatusRow(
+                  "Screen Lock",
+                  _isScreenLockSecure ? "Enabled" : "Disabled",
+                  _isScreenLockSecure ? _safeColor : _dangerColor,
+                  Icons.lock,
                 ),
                 _buildDivider(),
                 _buildStatusRow(
