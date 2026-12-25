@@ -9,7 +9,6 @@ class VirusTotalService {
 
   Future<Map<String, dynamic>> checkHash(String fileHash) async {
     try {
-      // 👈 FIX: Added timeout to prevent app hang
       final response = await http.get(
         Uri.parse('$_filesUrl/$fileHash'),
         headers: {
@@ -22,13 +21,14 @@ class VirusTotalService {
         final data = jsonDecode(response.body);
         final stats = data['data']['attributes']['last_analysis_stats'];
 
-        int malicious = (stats['malicious'] ?? 0).toInt();
-        int suspicious = (stats['suspicious'] ?? 0).toInt();
-        int undetected = (stats['undetected'] ?? 0).toInt();
-        int harmless = (stats['harmless'] ?? 0).toInt();
-        int typeUnsupported = (stats['type-unsupported'] ?? 0).toInt();
+        final int malicious = (stats['malicious'] ?? 0).toInt();
+        final int suspicious = (stats['suspicious'] ?? 0).toInt();
+        final int undetected = (stats['undetected'] ?? 0).toInt();
+        final int harmless = (stats['harmless'] ?? 0).toInt();
+        final int typeUnsupported =
+        (stats['type-unsupported'] ?? 0).toInt();
 
-        int totalEngines = malicious +
+        final int totalEngines = malicious +
             suspicious +
             undetected +
             harmless +
@@ -42,14 +42,14 @@ class VirusTotalService {
             '$malicious security engines flagged this file as malicious.',
             'details': 'Out of $totalEngines engines. DO NOT open this file.',
           };
-        } else {
-          return {
-            'status': 'safe',
-            'title': 'FILE IS SECURE',
-            'message': 'No security engines flagged this file.',
-            'details': 'Scanned by $totalEngines engines with 0 detections.',
-          };
         }
+
+        return {
+          'status': 'safe',
+          'title': 'FILE IS SECURE',
+          'message': 'No security engines flagged this file.',
+          'details': 'Scanned by $totalEngines engines with 0 detections.',
+        };
       } else if (response.statusCode == 404) {
         return {
           'status': 'unknown',
@@ -137,11 +137,11 @@ class VirusTotalService {
 
         if (status == 'completed') {
           final stats = data['data']['attributes']['stats'];
-          final malicious = (stats['malicious'] ?? 0).toInt();
-          final suspicious = (stats['suspicious'] ?? 0).toInt();
-          final harmless = (stats['harmless'] ?? 0).toInt();
-          final undetected = (stats['undetected'] ?? 0).toInt();
-          final total = malicious + suspicious + harmless + undetected;
+          final int malicious = (stats['malicious'] ?? 0).toInt();
+          final int suspicious = (stats['suspicious'] ?? 0).toInt();
+          final int harmless = (stats['harmless'] ?? 0).toInt();
+          final int undetected = (stats['undetected'] ?? 0).toInt();
+          final int total = malicious + suspicious + harmless + undetected;
 
           if (malicious > 0 || suspicious > 0) {
             return {
@@ -152,16 +152,33 @@ class VirusTotalService {
               'details': 'Out of $total engines. DO NOT open this link.',
             };
           }
+
+          // FIX: 0 detections on a freshly submitted URL is NOT proof of safety.
+          // If no engine has marked it harmless either, treat as unknown.
+          if (harmless == 0 && undetected == total) {
+            return {
+              'status': 'unknown',
+              'title': 'UNVERIFIED URL',
+              'message':
+              'No engine flagged this URL, but it has no established history.',
+              'details':
+              'Brand-new sites are often clean only because no one has '
+                  'scanned them yet. Treat with caution.',
+            };
+          }
+
           return {
             'status': 'safe',
             'title': 'URL APPEARS SAFE',
             'message': 'No engines flagged this URL.',
             'details':
-            'Scanned by $total engines. Brand-new phishing pages may not be detected.',
+            'Scanned by $total engines. Brand-new phishing pages may not be '
+                'detected.',
           };
         }
       }
 
+      // FIX: analysis never completed → unknown, not safe, not error
       return {
         'status': 'unknown',
         'title': 'ANALYSIS INCOMPLETE',
