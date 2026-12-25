@@ -7,7 +7,7 @@ import '../widgets/custom_alert.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String appVersion = '2.1.1';
+  static const String appVersion = '2.2.0';
   static const String developerName = 'Masood ul Hassan';
   static const String developerRole = 'Student';
 
@@ -29,12 +29,12 @@ class AboutScreen extends StatelessWidget {
     {
       'name': 'Ahmad Ali',
       'role': 'Student',
-      'image': 'assets/collaborator3.png',
+      'image': 'assets/persons/Collaborator3.jpeg',
     },
     {
       'name': 'Abdullah Saeed',
       'role': 'Student',
-      'image': 'assets/collaborator4.png',
+      'image': 'assets/Collaborator4.jpeg',
     },
   ];
 
