@@ -143,32 +143,25 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
 
   Future<void> _encrypt() async {
     if (_plainController.text.isEmpty) {
-      CustomAlert.show(context,
-          message: "Please enter text to encrypt.", type: 'warning');
+      CustomAlert.show(context, message: "Please enter text to encrypt.", type: 'warning');
       return;
     }
     if (_encKeyController.text.isEmpty) {
       CustomAlert.show(
         context,
-        message: _encryptMode == 'AES'
-            ? "Please enter a password."
-            : "Please select or paste a public key.",
+        message: _encryptMode == 'AES' ? "Please enter a password." : "Please select or paste a public key.",
         type: 'warning',
       );
       return;
     }
     if (_encryptMode == 'AES' && _encKeyController.text.length < 8) {
-      CustomAlert.show(context,
-          message: "Password must be at least 8 characters.",
-          type: 'warning');
+      CustomAlert.show(context, message: "Password must be at least 8 characters.", type: 'warning');
       return;
     }
     if (_encryptMode != 'AES') {
       final compact = _encKeyController.text.replaceAll(RegExp(r'\s'), '');
       if (compact.length < 100) {
-        CustomAlert.show(context,
-            message: "That key looks too short to be a valid RSA public key.",
-            type: 'warning');
+        CustomAlert.show(context, message: "That key looks too short to be a valid RSA public key.", type: 'warning');
         return;
       }
     }
@@ -203,28 +196,23 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
         _encryptedResult = result;
         _isEncrypting = false;
       });
-      CustomAlert.show(context,
-          message: "Text encrypted successfully!", type: 'success');
+      CustomAlert.show(context, message: "Text encrypted successfully!", type: 'success');
     } catch (e) {
       if (!mounted || _disposed || runId != _encryptId) return;
       setState(() => _isEncrypting = false);
-      CustomAlert.show(context,
-          message: "Encryption failed: $e", type: 'error');
+      CustomAlert.show(context, message: "Encryption failed: $e", type: 'error');
     }
   }
 
   Future<void> _decrypt() async {
     if (_cipherController.text.isEmpty) {
-      CustomAlert.show(context,
-          message: "Please paste the encrypted text.", type: 'warning');
+      CustomAlert.show(context, message: "Please paste the encrypted text.", type: 'warning');
       return;
     }
     if (_decKeyController.text.isEmpty) {
       CustomAlert.show(
         context,
-        message: _decryptMode == 'AES'
-            ? "Please enter the password."
-            : "Please select or paste your private key.",
+        message: _decryptMode == 'AES' ? "Please enter the password." : "Please select or paste your private key.",
         type: 'warning',
       );
       return;
@@ -232,9 +220,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
     if (_decryptMode != 'AES') {
       final compact = _decKeyController.text.replaceAll(RegExp(r'\s'), '');
       if (compact.length < 100) {
-        CustomAlert.show(context,
-            message: "That key looks too short to be a valid RSA private key.",
-            type: 'warning');
+        CustomAlert.show(context, message: "That key looks too short to be a valid RSA private key.", type: 'warning');
         return;
       }
     }
@@ -269,8 +255,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
         _decryptedResult = result;
         _isDecrypting = false;
       });
-      CustomAlert.show(context,
-          message: "Text decrypted successfully!", type: 'success');
+      CustomAlert.show(context, message: "Text decrypted successfully!", type: 'success');
     } catch (e) {
       if (!mounted || _disposed || runId != _decryptId) return;
       setState(() => _isDecrypting = false);
@@ -284,13 +269,59 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
     CustomAlert.show(context, message: "Copied!", type: 'success');
   }
 
+  // 👇 NEW: Full screen loading overlay helper
+  Widget _buildLoadingOverlay(String text) {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.85),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(
+                color: SecureSphereColors.pacificBlue,
+                strokeWidth: 3,
+              ),
+              const SizedBox(height: 24),
+              Text(
+                text,
+                style: TextStyle(
+                  fontFamily: 'Orbitron',
+                  color: SecureSphereColors.white.withValues(alpha: 0.9),
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
 
     final tabContent = TabBarView(
       controller: _tabController,
-      children: [_buildEncryptTab(), _buildDecryptTab()],
+      children: [
+        // 👇 Wrapped in Stack for Encrypt Overlay
+        Stack(
+          children: [
+            _buildEncryptTab(),
+            if (_isEncrypting) _buildLoadingOverlay("ENCRYPTING DATA..."),
+          ],
+        ),
+        // 👇 Wrapped in Stack for Decrypt Overlay
+        Stack(
+          children: [
+            _buildDecryptTab(),
+            if (_isDecrypting) _buildLoadingOverlay("DECRYPTING DATA..."),
+          ],
+        ),
+      ],
     );
 
     if (widget.embedded) {
@@ -442,8 +473,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                   fontSize: 12,
                 ),
                 filled: true,
-                fillColor:
-                SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
+                fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
                 contentPadding: const EdgeInsets.all(14),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -461,11 +491,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                   children: [
                     if (_encKeyController.text.isNotEmpty)
                       IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: SecureSphereColors.paleSlate,
-                          size: 18,
-                        ),
+                        icon: const Icon(Icons.close, color: SecureSphereColors.paleSlate, size: 18),
                         onPressed: () {
                           _encKeyController.clear();
                           setState(() {});
@@ -474,14 +500,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                       ),
                     IconButton(
                       icon: Icon(
-                        _obscureEncKey
-                            ? Icons.visibility_off
-                            : Icons.visibility,
+                        _obscureEncKey ? Icons.visibility_off : Icons.visibility,
                         color: SecureSphereColors.paleSlate,
                         size: 18,
                       ),
-                      onPressed: () =>
-                          setState(() => _obscureEncKey = !_obscureEncKey),
+                      onPressed: () => setState(() => _obscureEncKey = !_obscureEncKey),
                     ),
                   ],
                 ),
@@ -503,11 +526,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                 const Spacer(),
                 TextButton.icon(
                   onPressed: _refreshDropdowns,
-                  icon: const Icon(
-                    Icons.refresh,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 14,
-                  ),
+                  icon: const Icon(Icons.refresh, color: SecureSphereColors.pacificBlue, size: 14),
                   label: const Text(
                     'REFRESH',
                     style: TextStyle(
@@ -544,21 +563,12 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                         : "Select a contact's PUBLIC key",
                     style: TextStyle(
                       fontFamily: 'Orbitron',
-                      color: _publicContacts.isEmpty
-                          ? Colors.amber
-                          : SecureSphereColors.paleSlate,
+                      color: _publicContacts.isEmpty ? Colors.amber : SecureSphereColors.paleSlate,
                       fontSize: 12,
                     ),
                   ),
-                  icon: const Icon(
-                    Icons.arrow_drop_down,
-                    color: SecureSphereColors.paleSlate,
-                  ),
-                  style: const TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: Colors.white,
-                    fontSize: 13,
-                  ),
+                  icon: const Icon(Icons.arrow_drop_down, color: SecureSphereColors.paleSlate),
+                  style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 13),
                   items: [
                     const DropdownMenuItem<String>(
                       value: '__manual__',
@@ -568,11 +578,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                           SizedBox(width: 8),
                           Text(
                             '— Paste manually —',
-                            style: TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: Colors.amber,
-                              fontSize: 13,
-                            ),
+                            style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber, fontSize: 13),
                           ),
                         ],
                       ),
@@ -582,19 +588,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                         value: c.id,
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.public,
-                              color: Colors.greenAccent,
-                              size: 16,
-                            ),
+                            const Icon(Icons.public, color: Colors.greenAccent, size: 16),
                             const SizedBox(width: 8),
                             Text(
                               c.name,
-                              style: const TextStyle(
-                                fontFamily: 'Orbitron',
-                                color: Colors.white,
-                                fontSize: 13,
-                              ),
+                              style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 13),
                             ),
                           ],
                         ),
@@ -607,8 +605,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                       if (v == '__manual__') {
                         _encKeyController.clear();
                       } else if (v != null) {
-                        final contact =
-                        _publicContacts.firstWhere((c) => c.id == v);
+                        final contact = _publicContacts.firstWhere((c) => c.id == v);
                         _encKeyController.text = _cleanKey(contact.key);
                       }
                     });
@@ -629,11 +626,9 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               },
               onPasteOrChange: () {
                 final cleaned = _cleanKey(_encKeyController.text);
-                if (cleaned !=
-                    _encKeyController.text.replaceAll(RegExp(r'\s'), '')) {
+                if (cleaned != _encKeyController.text.replaceAll(RegExp(r'\s'), '')) {
                   _encKeyController.text = cleaned;
-                  _encKeyController.selection =
-                      TextSelection.collapsed(offset: cleaned.length);
+                  _encKeyController.selection = TextSelection.collapsed(offset: cleaned.length);
                 }
               },
             ),
@@ -646,9 +641,9 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
             child: ElevatedButton.icon(
               onPressed: _isEncrypting ? null : _encrypt,
               icon: const Icon(Icons.lock, color: Colors.black),
-              label: Text(
-                _isEncrypting ? 'ENCRYPTING...' : 'ENCRYPT',
-                style: const TextStyle(
+              label: const Text(
+                'ENCRYPT',
+                style: TextStyle(
                   fontFamily: 'Orbitron',
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
@@ -657,9 +652,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: SecureSphereColors.pacificBlue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -681,22 +674,13 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                 Row(
                   children: [
                     IconButton(
-                      icon: const Icon(
-                        Icons.copy,
-                        color: Colors.greenAccent,
-                        size: 18,
-                      ),
+                      icon: const Icon(Icons.copy, color: Colors.greenAccent, size: 18),
                       onPressed: () => _copyResult(_encryptedResult!),
                       tooltip: 'Copy',
                     ),
                     IconButton(
-                      icon: const Icon(
-                        Icons.close,
-                        color: SecureSphereColors.paleSlate,
-                        size: 18,
-                      ),
-                      onPressed: () =>
-                          setState(() => _encryptedResult = null),
+                      icon: const Icon(Icons.close, color: SecureSphereColors.paleSlate, size: 18),
+                      onPressed: () => setState(() => _encryptedResult = null),
                       tooltip: 'Clear result',
                     ),
                   ],
@@ -710,18 +694,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               decoration: BoxDecoration(
                 color: Colors.greenAccent.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.greenAccent.withValues(alpha: 0.3),
-                ),
+                border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.3)),
               ),
               child: SelectableText(
                 _encryptedResult!,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontFamily: 'monospace',
-                  height: 1.5,
-                ),
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontFamily: 'monospace', height: 1.5),
               ),
             ),
           ],
@@ -828,8 +805,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                   fontSize: 12,
                 ),
                 filled: true,
-                fillColor:
-                SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
+                fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
                 contentPadding: const EdgeInsets.all(14),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -847,11 +823,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                   children: [
                     if (_decKeyController.text.isNotEmpty)
                       IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: SecureSphereColors.paleSlate,
-                          size: 18,
-                        ),
+                        icon: const Icon(Icons.close, color: SecureSphereColors.paleSlate, size: 18),
                         onPressed: () {
                           _decKeyController.clear();
                           setState(() {});
@@ -860,14 +832,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                       ),
                     IconButton(
                       icon: Icon(
-                        _obscureDecKey
-                            ? Icons.visibility_off
-                            : Icons.visibility,
+                        _obscureDecKey ? Icons.visibility_off : Icons.visibility,
                         color: SecureSphereColors.paleSlate,
                         size: 18,
                       ),
-                      onPressed: () =>
-                          setState(() => _obscureDecKey = !_obscureDecKey),
+                      onPressed: () => setState(() => _obscureDecKey = !_obscureDecKey),
                     ),
                   ],
                 ),
@@ -889,11 +858,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                 const Spacer(),
                 TextButton.icon(
                   onPressed: _refreshDropdowns,
-                  icon: const Icon(
-                    Icons.refresh,
-                    color: SecureSphereColors.pacificBlue,
-                    size: 14,
-                  ),
+                  icon: const Icon(Icons.refresh, color: SecureSphereColors.pacificBlue, size: 14),
                   label: const Text(
                     'REFRESH',
                     style: TextStyle(
@@ -936,15 +901,8 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                       fontSize: 12,
                     ),
                   ),
-                  icon: const Icon(
-                    Icons.arrow_drop_down,
-                    color: SecureSphereColors.paleSlate,
-                  ),
-                  style: const TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: Colors.white,
-                    fontSize: 13,
-                  ),
+                  icon: const Icon(Icons.arrow_drop_down, color: SecureSphereColors.paleSlate),
+                  style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 13),
                   items: [
                     const DropdownMenuItem<String>(
                       value: '__manual__',
@@ -954,11 +912,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                           SizedBox(width: 8),
                           Text(
                             '— Paste manually —',
-                            style: TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: Colors.amber,
-                              fontSize: 13,
-                            ),
+                            style: TextStyle(fontFamily: 'Orbitron', color: Colors.amber, fontSize: 13),
                           ),
                         ],
                       ),
@@ -968,19 +922,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                         value: 'mykey_${k.id}',
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.vpn_key,
-                              color: SecureSphereColors.pacificBlue,
-                              size: 16,
-                            ),
+                            const Icon(Icons.vpn_key, color: SecureSphereColors.pacificBlue, size: 16),
                             const SizedBox(width: 8),
                             Text(
                               'My Key: ${k.name}',
-                              style: const TextStyle(
-                                fontFamily: 'Orbitron',
-                                color: Colors.white,
-                                fontSize: 13,
-                              ),
+                              style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 13),
                             ),
                           ],
                         ),
@@ -991,19 +937,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                         value: 'contact_${c.id}',
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.person,
-                              color: Colors.redAccent,
-                              size: 16,
-                            ),
+                            const Icon(Icons.person, color: Colors.redAccent, size: 16),
                             const SizedBox(width: 8),
                             Text(
                               c.name,
-                              style: const TextStyle(
-                                fontFamily: 'Orbitron',
-                                color: Colors.white,
-                                fontSize: 13,
-                              ),
+                              style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 13),
                             ),
                           ],
                         ),
@@ -1021,8 +959,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                         _decKeyController.text = _cleanKey(key.privateKey);
                       } else if (v != null && v.startsWith('contact_')) {
                         final id = v.replaceFirst('contact_', '');
-                        final contact =
-                        _privateContacts.firstWhere((c) => c.id == id);
+                        final contact = _privateContacts.firstWhere((c) => c.id == id);
                         _decKeyController.text = _cleanKey(contact.key);
                       }
                     });
@@ -1043,11 +980,9 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               },
               onPasteOrChange: () {
                 final cleaned = _cleanKey(_decKeyController.text);
-                if (cleaned !=
-                    _decKeyController.text.replaceAll(RegExp(r'\s'), '')) {
+                if (cleaned != _decKeyController.text.replaceAll(RegExp(r'\s'), '')) {
                   _decKeyController.text = cleaned;
-                  _decKeyController.selection =
-                      TextSelection.collapsed(offset: cleaned.length);
+                  _decKeyController.selection = TextSelection.collapsed(offset: cleaned.length);
                 }
               },
             ),
@@ -1060,9 +995,9 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
             child: ElevatedButton.icon(
               onPressed: _isDecrypting ? null : _decrypt,
               icon: const Icon(Icons.lock_open, color: Colors.black),
-              label: Text(
-                _isDecrypting ? 'DECRYPTING...' : 'DECRYPT',
-                style: const TextStyle(
+              label: const Text(
+                'DECRYPT',
+                style: TextStyle(
                   fontFamily: 'Orbitron',
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
@@ -1071,9 +1006,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: SecureSphereColors.laserGreen,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -1095,22 +1028,13 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
                 Row(
                   children: [
                     IconButton(
-                      icon: const Icon(
-                        Icons.copy,
-                        color: Colors.greenAccent,
-                        size: 18,
-                      ),
+                      icon: const Icon(Icons.copy, color: Colors.greenAccent, size: 18),
                       onPressed: () => _copyResult(_decryptedResult!),
                       tooltip: 'Copy',
                     ),
                     IconButton(
-                      icon: const Icon(
-                        Icons.close,
-                        color: SecureSphereColors.paleSlate,
-                        size: 18,
-                      ),
-                      onPressed: () =>
-                          setState(() => _decryptedResult = null),
+                      icon: const Icon(Icons.close, color: SecureSphereColors.paleSlate, size: 18),
+                      onPressed: () => setState(() => _decryptedResult = null),
                       tooltip: 'Clear result',
                     ),
                   ],
@@ -1124,18 +1048,11 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
               decoration: BoxDecoration(
                 color: Colors.greenAccent.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.greenAccent.withValues(alpha: 0.3),
-                ),
+                border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.3)),
               ),
               child: SelectableText(
                 _decryptedResult!,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontFamily: 'monospace',
-                  height: 1.5,
-                ),
+                style: const TextStyle(color: Colors.white, fontSize: 14, fontFamily: 'monospace', height: 1.5),
               ),
             ),
           ],
@@ -1191,11 +1108,7 @@ class _TextEncryptionScreenState extends State<TextEncryptionScreen>
           widthFactor: 1,
           heightFactor: 1,
           child: IconButton(
-            icon: const Icon(
-              Icons.close,
-              color: SecureSphereColors.paleSlate,
-              size: 18,
-            ),
+            icon: const Icon(Icons.close, color: SecureSphereColors.paleSlate, size: 18),
             onPressed: onClear,
             tooltip: 'Clear',
           ),

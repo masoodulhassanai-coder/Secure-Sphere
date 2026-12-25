@@ -23,12 +23,11 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
 
   bool _isAdding = false;
   bool _isInitialLoading = true;
-
-  // FIXED: Added a specific loading state for the unlock process
   bool _isUnlocking = false;
-
+  bool _isRestoring = false; // silent session probe
   bool _isUnlocked = false;
   bool _isSaving = false;
+
   String? _loadError;
   List<Map<String, dynamic>> _notes = [];
   String? _masterHash;
@@ -70,7 +69,12 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
     super.dispose();
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // Auto-lock
+  // ─────────────────────────────────────────────────────────────
+
   void _resetAutoLock() {
+    if (!mounted || _disposed) return;
     _autoLockTimer?.cancel();
     _autoLockTimer = Timer(_autoLockDuration, () {
       if (!mounted || _disposed) return;
@@ -83,6 +87,10 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       });
     });
   }
+
+  // ─────────────────────────────────────────────────────────────
+  // Boot
+  // ─────────────────────────────────────────────────────────────
 
   Future<void> _boot() async {
     final runId = ++_loadId;
@@ -97,8 +105,9 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       });
 
       if (hash != null && EncryptionService.hasSessionKey) {
-        // If session is alive, we still need to load notes silently
-        setState(() => _isUnlocking = true);
+        // Silent session restore — do NOT flash the full-screen loader.
+        setState(() => _isRestoring = true);
+
         await _runMigrationIfNeeded();
         if (!mounted || _disposed || runId != _loadId) return;
 
@@ -110,14 +119,14 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
           if (!mounted || _disposed || runId != _loadId) return;
           setState(() {
             _isUnlocked = true;
-            _isUnlocking = false;
+            _isRestoring = false;
           });
           _resetAutoLock();
         } else {
           EncryptionService.clearSession();
           setState(() {
             _isUnlocked = false;
-            _isUnlocking = false;
+            _isRestoring = false;
           });
         }
       }
@@ -125,6 +134,7 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       if (!mounted || _disposed || runId != _loadId) return;
       setState(() {
         _isInitialLoading = false;
+        _isRestoring = false;
         _loadError = e.toString();
       });
     }
@@ -136,6 +146,10 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
     final probe = await EncryptionService.decrypt(all.first['title'] as String);
     return !probe.startsWith("⚠️");
   }
+
+  // ─────────────────────────────────────────────────────────────
+  // Unlock
+  // ─────────────────────────────────────────────────────────────
 
   void _promptForPin() {
     if (_masterHash == null) {
@@ -162,6 +176,7 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
             controller: _masterPinController,
             obscureText: true,
             enabled: !_isCheckingPinInDialog,
+            autofocus: true,
             style: const TextStyle(
                 color: SecureSphereColors.white, fontFamily: 'Orbitron'),
             keyboardType: TextInputType.number,
@@ -176,6 +191,11 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
                   borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide.none),
             ),
+            onSubmitted: (_) {
+              // Trigger same handler as UNLOCK button.
+              // (Nested function for clarity.)
+              _submitPinFromDialog(dialogCtx, setDialogState);
+            },
           ),
           actions: [
             TextButton(
@@ -188,37 +208,16 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
                       fontFamily: 'Orbitron')),
             ),
             TextButton(
-              onPressed: _isCheckingPinInDialog ? null : () async {
-                final entered = _masterPinController.text;
-                if (entered.isEmpty) return;
-
-                FocusManager.instance.primaryFocus?.unfocus();
-                setDialogState(() => _isCheckingPinInDialog = true);
-
-                final isMatch = await compute(
-                    _checkBcryptTask,
-                    {'pin': entered, 'hash': _masterHash!}
-                );
-
-                if (!mounted || _disposed) return;
-
-                setDialogState(() => _isCheckingPinInDialog = false);
-
-                if (!isMatch) {
-                  CustomAlert.show(context,
-                      message: "Incorrect Master PIN.", type: 'error');
-                  return;
-                }
-
-                Navigator.pop(dialogCtx); // Close dialog
-                await _unlockAndLoad(entered); // Show full screen loader
-              },
+              onPressed: _isCheckingPinInDialog
+                  ? null
+                  : () => _submitPinFromDialog(dialogCtx, setDialogState),
               child: _isCheckingPinInDialog
                   ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: SecureSphereColors.pacificBlue)
-              )
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: SecureSphereColors.pacificBlue))
                   : const Text('UNLOCK',
                   style: TextStyle(
                       color: SecureSphereColors.pacificBlue,
@@ -230,14 +229,39 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
     );
   }
 
+  Future<void> _submitPinFromDialog(
+      BuildContext dialogCtx, StateSetter setDialogState) async {
+    final entered = _masterPinController.text;
+    if (entered.isEmpty) return;
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    setDialogState(() => _isCheckingPinInDialog = true);
+
+    final isMatch = await compute(
+        _checkBcryptTask, {'pin': entered, 'hash': _masterHash!});
+
+    if (!mounted || _disposed) return;
+    setDialogState(() => _isCheckingPinInDialog = false);
+
+    if (!isMatch) {
+      CustomAlert.show(context,
+          message: "Incorrect Master PIN.", type: 'error');
+      return;
+    }
+
+    Navigator.pop(dialogCtx);
+    await _unlockAndLoad(entered);
+  }
+
   Future<void> _unlockAndLoad(String pin) async {
     final runId = ++_unlockId;
-
-    // FIXED: Trigger the full-screen loader immediately
     setState(() => _isUnlocking = true);
 
     try {
-      await EncryptionService.setMasterPin(pin).timeout(const Duration(seconds: 15));
+      await EncryptionService.setMasterPin(pin)
+          .timeout(const Duration(seconds: 15));
+      if (!mounted || _disposed || runId != _unlockId) return;
+
       await _runMigrationIfNeeded();
       if (!mounted || _disposed || runId != _unlockId) return;
 
@@ -255,8 +279,17 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       setState(() => _isUnlocking = false);
       CustomAlert.show(context,
           message: "Unlock failed: $e", type: 'error');
+    } finally {
+      // Guard against a timeout leaving the loader stuck.
+      if (mounted && !_disposed && runId == _unlockId && _isUnlocking) {
+        setState(() => _isUnlocking = false);
+      }
     }
   }
+
+  // ─────────────────────────────────────────────────────────────
+  // Migration
+  // ─────────────────────────────────────────────────────────────
 
   Future<void> _runMigrationIfNeeded() async {
     final done = await DatabaseHelper.instance.getMeta(_migrationFlagKey);
@@ -288,22 +321,28 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
     await DatabaseHelper.instance.setMeta(_migrationFlagKey, '1');
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // Load notes
+  // ─────────────────────────────────────────────────────────────
+
   Future<void> _loadNotes() async {
     final runId = ++_loadId;
     try {
       final notes = await DatabaseHelper.instance.getNotes();
       if (!mounted || _disposed || runId != _loadId) return;
 
-      _decryptedTitles.clear();
+      final temp = <int, String>{};
       for (final note in notes) {
         final id = note['id'] as int;
-        _decryptedTitles[id] =
-        await EncryptionService.decrypt(note['title'] as String);
+        temp[id] = await EncryptionService.decrypt(note['title'] as String);
         if (!mounted || _disposed || runId != _loadId) return;
       }
 
       if (!mounted || _disposed || runId != _loadId) return;
       setState(() {
+        _decryptedTitles
+          ..clear()
+          ..addAll(temp);
         _notes = notes;
         _isInitialLoading = false;
         _loadError = null;
@@ -343,6 +382,10 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       return '—';
     }
   }
+
+  // ─────────────────────────────────────────────────────────────
+  // Save / open / delete
+  // ─────────────────────────────────────────────────────────────
 
   Future<void> _saveNote() async {
     if (_titleController.text.isEmpty || _contentController.text.isEmpty) {
@@ -522,6 +565,10 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
     }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // Build
+  // ─────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -547,7 +594,7 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
         iconTheme: const IconThemeData(color: SecureSphereColors.white),
       ),
       body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 400),
+        duration: const Duration(milliseconds: 300),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         child: _buildBodyContent(),
@@ -580,7 +627,8 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
       return _buildNoPinView();
     }
 
-    // FIXED: If we are in the middle of unlocking, show a beautiful full-screen loader
+    // Only show the full-screen loader when the user explicitly
+    // tapped unlock. Silent session restore uses a subtle spinner.
     if (_isUnlocking) {
       return const CustomLoader(
         key: ValueKey('notes-unlocking'),
@@ -672,10 +720,17 @@ class _SecureNotesScreenState extends State<SecureNotesScreen> {
               width: 200,
               height: 50,
               child: ElevatedButton(
-                onPressed: _promptForPin,
+                onPressed: _isRestoring ? null : _promptForPin,
                 style: ElevatedButton.styleFrom(
                     backgroundColor: SecureSphereColors.pacificBlue),
-                child: const Text('UNLOCK',
+                child: _isRestoring
+                    ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: SecureSphereColors.inkBlack))
+                    : const Text('UNLOCK',
                     style: TextStyle(
                         fontFamily: 'Orbitron',
                         color: SecureSphereColors.inkBlack,
@@ -1154,7 +1209,8 @@ class _ScanlinePainter extends CustomPainter {
     final fadeHeight = size.height * 0.35;
 
     for (double y = spacing; y < fadeHeight; y += spacing) {
-      paint.color = const Color(0xFF00E5FF).withValues(alpha: 0.18 * (1 - y / fadeHeight));
+      paint.color = const Color(0xFF00E5FF)
+          .withValues(alpha: 0.18 * (1 - y / fadeHeight));
       for (double x = spacing; x < size.width; x += spacing) {
         canvas.drawCircle(Offset(x, y), radius, paint);
       }

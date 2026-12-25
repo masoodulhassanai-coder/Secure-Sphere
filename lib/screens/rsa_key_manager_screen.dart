@@ -1,10 +1,10 @@
-import 'dart:isolate'; // Added for Isolate.run
+import 'dart:isolate';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/custom_colors.dart';
 import '../services/rsa_key_storage.dart';
 import '../services/contacts_storage.dart';
-import '../services/crypto_state_service.dart'; // Added for key generation
+import '../services/crypto_state_service.dart';
 import '../widgets/custom_alert.dart';
 import '../widgets/custom_loader.dart';
 
@@ -21,7 +21,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
   final _contactsStorage = ContactsStorage();
 
   bool _isLoading = true;
-  bool _isGenerating = false;
+  bool _isGenerating = false; // Controls the full-screen overlay
   String? _loadError;
   List<RsaKeyPair> _pairs = [];
   RsaKeyPair? _selectedPair;
@@ -54,8 +54,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
         _pairs = pairs;
         _isLoading = false;
         _loadError = null;
-        if (_selectedPair != null &&
-            !pairs.any((p) => p.id == _selectedPair!.id)) {
+        if (_selectedPair != null && !pairs.any((p) => p.id == _selectedPair!.id)) {
           _selectedPair = null;
         }
       });
@@ -77,13 +76,10 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: SecureSphereColors.prussianBlue,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: const Text(
             'Generate Key Pair',
-            style: TextStyle(
-              color: Colors.white,
-              fontFamily: 'Orbitron',
-              fontSize: 16,
-            ),
+            style: TextStyle(color: Colors.white, fontFamily: 'Orbitron', fontSize: 16),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -93,16 +89,10 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
                 TextField(
                   controller: nameController,
                   autofocus: true,
-                  style: const TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: Colors.white,
-                  ),
+                  style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white),
                   decoration: InputDecoration(
                     hintText: 'e.g., "Friend", "Work"',
-                    hintStyle: const TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: Colors.white54,
-                    ),
+                    hintStyle: const TextStyle(fontFamily: 'Orbitron', color: Colors.white54),
                     filled: true,
                     fillColor: SecureSphereColors.inkBlack,
                     border: OutlineInputBorder(
@@ -133,23 +123,11 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text(
-                'CANCEL',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: Colors.white54,
-                ),
-              ),
+              child: const Text('CANCEL', style: TextStyle(fontFamily: 'Orbitron', color: Colors.white54)),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text(
-                'GENERATE',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.pacificBlue,
-                ),
-              ),
+              child: const Text('GENERATE', style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.pacificBlue)),
             ),
           ],
         ),
@@ -167,13 +145,13 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
     if (!mounted || _disposed) return;
 
     final runId = ++_genId;
+    // 👇 This triggers the full screen overlay
     setState(() => _isGenerating = true);
 
     try {
-      // 1. Generate RSA keys in a BACKGROUND ISOLATE (prevents UI freezing for 2 secs)
+      // Generate RSA keys in a background isolate
       final generatedKeys = await Isolate.run(generateRsaKeyPairIsolate);
 
-      // 2. Save to My Keys
       final newPair = RsaKeyPair(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         name: name,
@@ -186,30 +164,13 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
       allPairs.add(newPair);
       await _storage.saveAll(allPairs);
 
-      // 3. Save to Contacts if selected
       if (saveOption == 'public') {
-        await _contactsStorage.addContact(
-          name: name,
-          key: newPair.publicKey,
-          keyType: 'public',
-        );
+        await _contactsStorage.addContact(name: name, key: newPair.publicKey, keyType: 'public');
       } else if (saveOption == 'private') {
-        await _contactsStorage.addContact(
-          name: name,
-          key: newPair.privateKey,
-          keyType: 'private',
-        );
+        await _contactsStorage.addContact(name: name, key: newPair.privateKey, keyType: 'private');
       } else if (saveOption == 'both') {
-        await _contactsStorage.addContact(
-          name: name,
-          key: newPair.publicKey,
-          keyType: 'public',
-        );
-        await _contactsStorage.addContact(
-          name: name,
-          key: newPair.privateKey,
-          keyType: 'private',
-        );
+        await _contactsStorage.addContact(name: name, key: newPair.publicKey, keyType: 'public');
+        await _contactsStorage.addContact(name: name, key: newPair.privateKey, keyType: 'private');
       }
 
       if (!mounted || _disposed || runId != _genId) return;
@@ -217,6 +178,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
       await _load();
       if (!mounted || _disposed || runId != _genId) return;
 
+      // 👇 Hide overlay
       setState(() => _isGenerating = false);
 
       String successMsg = "Key pair '$name' generated!";
@@ -226,6 +188,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
       CustomAlert.show(context, message: successMsg, type: 'success');
     } catch (e) {
       if (!mounted || _disposed || runId != _genId) return;
+      // 👇 Hide overlay on error
       setState(() => _isGenerating = false);
       CustomAlert.show(context, message: "Error: $e", type: 'error');
     }
@@ -247,11 +210,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.white,
-                fontSize: 12,
-              ),
+              style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 12),
             ),
           ),
         ],
@@ -266,40 +225,20 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
         backgroundColor: SecureSphereColors.prussianBlue,
         title: Text(
           'Delete "${pair.name}"?',
-          style: const TextStyle(
-            fontFamily: 'Orbitron',
-            color: Colors.white,
-            fontSize: 16,
-          ),
+          style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 16),
         ),
         content: const Text(
           'This cannot be undone.',
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            color: Colors.white70,
-            fontSize: 13,
-          ),
+          style: TextStyle(fontFamily: 'Orbitron', color: Colors.white70, fontSize: 13),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text(
-              'CANCEL',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.white54,
-              ),
-            ),
+            child: const Text('CANCEL', style: TextStyle(fontFamily: 'Orbitron', color: Colors.white54)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'DELETE',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.redAccent,
-              ),
-            ),
+            child: const Text('DELETE', style: TextStyle(fontFamily: 'Orbitron', color: Colors.redAccent)),
           ),
         ],
       ),
@@ -343,10 +282,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const CustomLoader(
-        key: ValueKey('rsa-keys-loader'),
-        state: LoaderState.loading,
-      );
+      return const CustomLoader(key: ValueKey('rsa-keys-loader'), state: LoaderState.loading);
     }
 
     if (_loadError != null) {
@@ -368,78 +304,112 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
   }
 
   Widget _buildContent() {
-    final content = SingleChildScrollView(
-      key: const ValueKey('rsa-keys-content'),
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              onPressed: _isGenerating ? null : _generateNew,
-              icon: _isGenerating
-                  ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black)
-              )
-                  : const Icon(Icons.add_circle_outline, color: Colors.black),
-              label: Text(
-                _isGenerating ? 'GENERATING...' : 'GENERATE NEW KEY PAIR',
-                style: const TextStyle(
-                  fontFamily: 'Orbitron',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Colors.black,
+    // 👇 Wrapped in a Stack so the overlay can float on top
+    final content = Stack(
+      children: [
+        SingleChildScrollView(
+          key: const ValueKey('rsa-keys-content'),
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: _isGenerating ? null : _generateNew,
+                  icon: const Icon(Icons.add_circle_outline, color: Colors.black),
+                  label: const Text(
+                    'GENERATE NEW KEY PAIR',
+                    style: TextStyle(
+                      fontFamily: 'Orbitron',
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.black,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: SecureSphereColors.pacificBlue,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SecureSphereColors.pacificBlue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+              const SizedBox(height: 20),
+
+              if (_pairs.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(40),
+                    child: Text(
+                      'No key pairs yet.',
+                      style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 13),
+                    ),
+                  ),
+                )
+              else ...[
+                Text(
+                  'SAVED KEY PAIRS (${_pairs.length})',
+                  style: const TextStyle(
+                    fontFamily: 'Orbitron',
+                    color: SecureSphereColors.paleSlate,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ..._pairs.map(_buildPairTile),
+
+                if (_selectedPair != null) ...[
+                  const SizedBox(height: 20),
+                  _buildSelectedPairDetails(_selectedPair!),
+                ],
+              ],
+            ],
+          ),
+        ),
+
+        // 👇 THE NEW FULL-SCREEN LOADING OVERLAY
+        if (_isGenerating)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.75),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(
+                      color: SecureSphereColors.pacificBlue,
+                      strokeWidth: 3,
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      'Generating 2048-bit RSA Keys...',
+                      style: TextStyle(
+                        fontFamily: 'Orbitron',
+                        color: SecureSphereColors.white.withValues(alpha: 0.9),
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'This uses math to create secure keys.\nIt may take a few seconds.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Orbitron',
+                        color: Colors.white54,
+                        fontSize: 11,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 20),
-
-          if (_pairs.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(40),
-                child: Text(
-                  'No key pairs yet.',
-                  style: TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: SecureSphereColors.paleSlate,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            )
-          else ...[
-            Text(
-              'SAVED KEY PAIRS (${_pairs.length})',
-              style: const TextStyle(
-                fontFamily: 'Orbitron',
-                color: SecureSphereColors.paleSlate,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const SizedBox(height: 10),
-            ..._pairs.map(_buildPairTile),
-
-            if (_selectedPair != null) ...[
-              const SizedBox(height: 20),
-              _buildSelectedPairDetails(_selectedPair!),
-            ],
-          ],
-        ],
-      ),
+      ],
     );
 
     if (widget.embedded) return content;
@@ -452,11 +422,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
         elevation: 0,
         title: const Text(
           'RSA KEY MANAGER',
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            fontSize: 16,
-            color: SecureSphereColors.white,
-          ),
+          style: TextStyle(fontFamily: 'Orbitron', fontSize: 16, color: SecureSphereColors.white),
         ),
         iconTheme: const IconThemeData(color: SecureSphereColors.white),
       ),
@@ -470,14 +436,10 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isSelected
-            ? SecureSphereColors.pacificBlue.withValues(alpha: 0.1)
-            : SecureSphereColors.prussianBlue.withValues(alpha: 0.25),
+        color: isSelected ? SecureSphereColors.pacificBlue.withValues(alpha: 0.1) : SecureSphereColors.prussianBlue.withValues(alpha: 0.25),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected
-              ? SecureSphereColors.pacificBlue
-              : SecureSphereColors.paleSlate.withValues(alpha: 0.1),
+          color: isSelected ? SecureSphereColors.pacificBlue : SecureSphereColors.paleSlate.withValues(alpha: 0.1),
           width: isSelected ? 1.5 : 1,
         ),
       ),
@@ -496,11 +458,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
               color: SecureSphereColors.pacificBlue.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(
-              Icons.key,
-              color: SecureSphereColors.pacificBlue,
-              size: 20,
-            ),
+            child: const Icon(Icons.key, color: SecureSphereColors.pacificBlue, size: 20),
           ),
           title: Text(
             pair.name,
@@ -515,18 +473,12 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               IconButton(
-                icon: const Icon(
-                  Icons.delete,
-                  color: SecureSphereColors.alertRed,
-                  size: 18,
-                ),
+                icon: const Icon(Icons.delete, color: SecureSphereColors.alertRed, size: 18),
                 onPressed: () => _deletePair(pair),
                 tooltip: 'Delete',
               ),
               Icon(
-                isSelected
-                    ? Icons.keyboard_arrow_up
-                    : Icons.keyboard_arrow_down,
+                isSelected ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                 color: SecureSphereColors.paleSlate,
                 size: 20,
               ),
@@ -547,33 +499,15 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildRawKeyBlock(
-            'PUBLIC KEY',
-            pair.publicKey,
-            SecureSphereColors.pacificBlue,
-            Icons.public,
-          ),
-          Divider(
-            color: SecureSphereColors.paleSlate.withValues(alpha: 0.1),
-            height: 1,
-          ),
-          _buildRawKeyBlock(
-            'PRIVATE KEY',
-            pair.privateKey,
-            Colors.redAccent,
-            Icons.lock,
-          ),
+          _buildRawKeyBlock('PUBLIC KEY', pair.publicKey, SecureSphereColors.pacificBlue, Icons.public),
+          Divider(color: SecureSphereColors.paleSlate.withValues(alpha: 0.1), height: 1),
+          _buildRawKeyBlock('PRIVATE KEY', pair.privateKey, Colors.redAccent, Icons.lock),
         ],
       ),
     );
   }
 
-  Widget _buildRawKeyBlock(
-      String title,
-      String pemValue,
-      Color color,
-      IconData icon,
-      ) {
+  Widget _buildRawKeyBlock(String title, String pemValue, Color color, IconData icon) {
     final rawKey = _stripPemHeaders(pemValue);
 
     return Padding(
@@ -615,12 +549,7 @@ class _RsaKeyManagerScreenState extends State<RsaKeyManagerScreen> {
             child: SingleChildScrollView(
               child: SelectableText(
                 rawKey,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 9,
-                  fontFamily: 'monospace',
-                  height: 1.4,
-                ),
+                style: const TextStyle(color: Colors.white, fontSize: 9, fontFamily: 'monospace', height: 1.4),
               ),
             ),
           ),
