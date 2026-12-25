@@ -8,7 +8,7 @@ class ContactScreen extends StatefulWidget {
   const ContactScreen({super.key});
 
   // 🔧 CHANGE THIS TO YOUR REAL EMAIL
-  static const String supportEmail = 'your.email@gmail.com';
+  static const String supportEmail = 'masoodulhassanai@gmail.com';
 
   @override
   State<ContactScreen> createState() => _ContactScreenState();
