@@ -41,7 +41,6 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
     setState(() {
       _isScanning = false;
     });
-    // Bump scanId so the running loop exits on next guard check.
     _scanId++;
     _showIconSnack(
       icon: Icons.cancel_outlined,
@@ -53,8 +52,7 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
   Future<void> _startScan() async {
     final host = _hostController.text.trim();
     if (host.isEmpty) {
-      CustomAlert.show(context,
-          message: "Please enter a host or IP.", type: 'warning');
+      CustomAlert.show(context, message: "Please enter a host or IP.", type: 'warning');
       return;
     }
 
@@ -62,14 +60,12 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
     if (_useCustomPorts) {
       final raw = _customPortsController.text.trim();
       if (raw.isEmpty) {
-        CustomAlert.show(context,
-            message: "Please enter at least one port.", type: 'warning');
+        CustomAlert.show(context, message: "Please enter at least one port.", type: 'warning');
         return;
       }
       ports = _scannerService.parsePorts(raw);
       if (ports.isEmpty) {
-        CustomAlert.show(context,
-            message: "Invalid ports. Use numbers 1-65535.", type: 'error');
+        CustomAlert.show(context, message: "Invalid ports. Use numbers 1-65535.", type: 'error');
         return;
       }
     } else {
@@ -91,8 +87,7 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
 
     if (resolved == null) {
       setState(() => _isScanning = false);
-      CustomAlert.show(context,
-          message: "Could not resolve host.", type: 'error');
+      CustomAlert.show(context, message: "Could not resolve host.", type: 'error');
       return;
     }
 
@@ -217,43 +212,47 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
               controller: _hostController,
               hint: 'e.g., 8.8.8.8 or google.com',
               keyboardType: TextInputType.url,
+              enabled: !_isScanning,
             ),
             const SizedBox(height: 16),
 
-            Container(
-              decoration: BoxDecoration(
-                color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: SecureSphereColors.paleSlate.withValues(alpha: 0.1),
-                ),
-              ),
-              child: SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                title: const Text(
-                  'Use Custom Ports',
-                  style: TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: SecureSphereColors.white,
-                    fontSize: 14,
+            // 👇 FIX 1: Use Material for the SwitchListTile
+            Material(
+              color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: SecureSphereColors.paleSlate.withValues(alpha: 0.1),
                   ),
                 ),
-                subtitle: Text(
-                  _useCustomPorts
-                      ? 'Enter comma-separated ports'
-                      : 'Scan ${PortScannerService.commonPorts.length} common ports',
-                  style: const TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: SecureSphereColors.paleSlate,
-                    fontSize: 11,
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  title: const Text(
+                    'Use Custom Ports',
+                    style: TextStyle(
+                      fontFamily: 'Orbitron',
+                      color: SecureSphereColors.white,
+                      fontSize: 14,
+                    ),
                   ),
+                  subtitle: Text(
+                    _useCustomPorts
+                        ? 'Enter comma-separated ports'
+                        : 'Scan ${PortScannerService.commonPorts.length} common ports',
+                    style: const TextStyle(
+                      fontFamily: 'Orbitron',
+                      color: SecureSphereColors.paleSlate,
+                      fontSize: 11,
+                    ),
+                  ),
+                  activeThumbColor: SecureSphereColors.inkBlack,
+                  activeTrackColor: SecureSphereColors.pacificBlue,
+                  value: _useCustomPorts,
+                  onChanged: _isScanning ? null : (v) => setState(() => _useCustomPorts = v),
                 ),
-                activeThumbColor: SecureSphereColors.inkBlack,
-                activeTrackColor: SecureSphereColors.pacificBlue,
-                value: _useCustomPorts,
-                onChanged: _isScanning
-                    ? null
-                    : (v) => setState(() => _useCustomPorts = v),
               ),
             ),
 
@@ -263,202 +262,155 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
                 controller: _customPortsController,
                 hint: 'e.g., 22, 80, 443, 8080',
                 keyboardType: TextInputType.number,
+                enabled: !_isScanning,
               ),
             ],
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
 
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 50,
-                    child: ElevatedButton.icon(
-                      onPressed: _isScanning ? null : _startScan,
-                      icon: const Icon(
-                        Icons.play_arrow,
-                        color: SecureSphereColors.inkBlack,
-                      ),
-                      label: Text(
-                        _isScanning ? 'SCANNING...' : 'START SCAN',
-                        style: const TextStyle(
-                          fontFamily: 'Orbitron',
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: SecureSphereColors.inkBlack,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SecureSphereColors.pacificBlue,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton.icon(
+                onPressed: _isScanning ? _cancelScan : _startScan,
+                icon: Icon(
+                  _isScanning ? Icons.stop : Icons.play_arrow,
+                  color: _isScanning ? Colors.white : SecureSphereColors.inkBlack,
+                ),
+                label: Text(
+                  _isScanning ? 'CANCEL SCAN' : 'START SCAN',
+                  style: TextStyle(
+                    fontFamily: 'Orbitron',
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: _isScanning ? Colors.white : SecureSphereColors.inkBlack,
                   ),
                 ),
-                if (_isScanning) ...[
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    height: 50,
-                    width: 100,
-                    child: OutlinedButton(
-                      onPressed: _cancelScan,
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(
-                          color: SecureSphereColors.alertRed,
-                          width: 1.5,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text(
-                        'CANCEL',
-                        style: TextStyle(
-                          fontFamily: 'Orbitron',
-                          color: SecureSphereColors.alertRed,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _isScanning ? SecureSphereColors.alertRed : SecureSphereColors.pacificBlue,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
 
-            if (_totalPorts > 0) ...[
-              const SizedBox(height: 24),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            AnimatedSize(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOut,
+              child: _totalPorts == 0
+                  ? const SizedBox.shrink()
+                  : Column(
                 children: [
-                  Text(
-                    _isScanning
-                        ? 'Scanning...'
-                        : (_scannedCount < _totalPorts
-                        ? 'Scan stopped'
-                        : 'Scan complete'),
-                    style: const TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.paleSlate,
-                      fontSize: 12,
-                    ),
-                  ),
-                  Text(
-                    '$_scannedCount / $_totalPorts',
-                    style: const TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: SecureSphereColors.pacificBlue,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: _totalPorts > 0 ? _scannedCount / _totalPorts : 0,
-                  minHeight: 8,
-                  backgroundColor:
-                  SecureSphereColors.prussianBlue.withValues(alpha: 0.4),
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                    SecureSphereColors.pacificBlue,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              Row(
-                children: [
-                  _chip(
-                    Icons.check_circle,
-                    '$_openCount Open',
-                    Colors.greenAccent,
-                  ),
-                  const SizedBox(width: 8),
-                  _chip(
-                    Icons.block,
-                    '${_scannedCount - _openCount} Closed',
-                    Colors.redAccent,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 16),
-
-              Container(
-                decoration: BoxDecoration(
-                  color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: SecureSphereColors.paleSlate.withValues(alpha: 0.1),
-                  ),
-                ),
-                child: Column(
-                  children: _scanResults.entries.map((entry) {
-                    final port = entry.key;
-                    final open = entry.value;
-                    final service =
-                        PortScannerService.commonPorts[port] ?? 'Custom';
-                    return Column(
-                      children: [
-                        ListTile(
-                          dense: true,
-                          leading: Icon(
-                            open ? Icons.lock_open : Icons.lock,
-                            color: open
-                                ? Colors.greenAccent
-                                : Colors.redAccent,
-                            size: 20,
-                          ),
-                          title: Text(
-                            'Port $port',
-                            style: const TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: SecureSphereColors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          subtitle: Text(
-                            service,
-                            style: const TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: SecureSphereColors.paleSlate,
-                              fontSize: 11,
-                            ),
-                          ),
-                          trailing: Text(
-                            open ? 'OPEN' : 'CLOSED',
-                            style: TextStyle(
-                              fontFamily: 'Orbitron',
-                              color: open
-                                  ? Colors.greenAccent
-                                  : Colors.redAccent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _isScanning
+                            ? 'Scanning ports...'
+                            : (_scannedCount < _totalPorts
+                            ? 'Scan stopped'
+                            : 'Scan complete'),
+                        style: const TextStyle(
+                          fontFamily: 'Orbitron',
+                          color: SecureSphereColors.paleSlate,
+                          fontSize: 12,
                         ),
-                        if (entry.key != _scanResults.keys.last)
-                          Divider(
-                            color: SecureSphereColors.paleSlate
-                                .withValues(alpha: 0.05),
-                            height: 1,
-                            indent: 60,
-                          ),
-                      ],
-                    );
-                  }).toList(),
-                ),
+                      ),
+                      Text(
+                        '$_scannedCount / $_totalPorts',
+                        style: const TextStyle(
+                          fontFamily: 'Orbitron',
+                          color: SecureSphereColors.pacificBlue,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: _totalPorts > 0 ? _scannedCount / _totalPorts : 0,
+                      minHeight: 8,
+                      backgroundColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.4),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        _isScanning ? SecureSphereColors.pacificBlue : SecureSphereColors.laserGreen,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      _chip(Icons.check_circle, '$_openCount Open', Colors.greenAccent),
+                      const SizedBox(width: 8),
+                      _chip(Icons.block, '${_scannedCount - _openCount} Closed', Colors.redAccent),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 👇 FIX 2: Use Material for the Results List
+                  Material(
+                    color: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: SecureSphereColors.paleSlate.withValues(alpha: 0.1),
+                        ),
+                      ),
+                      child: Column(
+                        children: _scanResults.entries.map((entry) {
+                          final port = entry.key;
+                          final open = entry.value;
+                          final service = PortScannerService.commonPorts[port] ?? 'Custom';
+
+                          return ListTile(
+                            dense: true,
+                            leading: Icon(
+                              open ? Icons.lock_open : Icons.lock,
+                              color: open ? Colors.greenAccent : Colors.redAccent,
+                              size: 20,
+                            ),
+                            title: Text(
+                              'Port $port',
+                              style: const TextStyle(
+                                fontFamily: 'Orbitron',
+                                color: SecureSphereColors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              service,
+                              style: const TextStyle(
+                                fontFamily: 'Orbitron',
+                                color: SecureSphereColors.paleSlate,
+                                fontSize: 11,
+                              ),
+                            ),
+                            trailing: Text(
+                              open ? 'OPEN' : 'CLOSED',
+                              style: TextStyle(
+                                fontFamily: 'Orbitron',
+                                color: open ? Colors.greenAccent : Colors.redAccent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -469,10 +421,12 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
     required TextEditingController controller,
     required String hint,
     TextInputType keyboardType = TextInputType.text,
+    bool enabled = true,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      enabled: enabled,
       style: const TextStyle(
         fontFamily: 'Orbitron',
         color: SecureSphereColors.white,
@@ -486,8 +440,7 @@ class _PortScannerScreenState extends State<PortScannerScreen> {
         ),
         filled: true,
         fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
