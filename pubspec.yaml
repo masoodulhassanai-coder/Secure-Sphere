@@ -1,7 +1,7 @@
 name: secure_sphere
 description: "Cyber Toolkit"
 publish_to: 'none'
-version: 2.1.1+5
+version: 2.2.0+6
 
 environment:
   sdk: ^3.13.5
@@ -22,14 +22,12 @@ dependencies:
   bcrypt: ^1.2.0
   encrypt: ^5.0.3
   flutter_secure_storage: ^11.2.0
+  screen_lock_checker: ^0.1.0
 
   # --- Device & System ---
   device_info_plus: ^13.3.0
   safe_device: ^1.4.1
-  flutter_jailbreak_detection:
-    git:
-      url: https://github.com/pdurasie-ecovery/flutter_jailbreak_detection.git
-      ref: add-namespace
+  flutter_jailbreak_detection: ^1.10.0
   disk_space_plus: ^0.2.4
 
   # --- Scanner, Camera, Files ---
@@ -65,9 +63,8 @@ dependencies:
   steganograph: ^2.0.0
   pointycastle: ^3.9.1
 
-
   image_cropper: ^8.0.2
-  flutter_launcher_icons: "^0.14.4"
+  flutter_launcher_icons: ^0.14.4
 
 dev_dependencies:
   flutter_test:
@@ -75,9 +72,9 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter_launcher_icons:
-  android: true          # 👈 Only target Android
-  image_path: "assets/icon.png" # 👈 Your logo file (1024x1024 PNG)
-  adaptive_icon_background: "#070B14" # 👈 Optional: Matches your app's dark background
+  android: true
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#070B14"
   adaptive_icon_foreground: "assets/icon.png"
 
 flutter:
@@ -86,8 +83,7 @@ flutter:
   assets:
     - assets/profile_pics/
     - assets/images/
-    - assets/images/developer.png
-
+    - assets/persons/
   fonts:
     - family: Orbitron
       fonts:
