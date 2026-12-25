@@ -25,13 +25,19 @@ class _VaultScreenState extends State<VaultScreen> {
   final _oldMasterController = TextEditingController();
   final _newMasterController = TextEditingController();
 
-  bool _isLoading = true;
-  bool _isUnlocking = false;
-  bool _isAdding = false;
-  bool _isUnlocked = false;
-  bool _isSetupMode = false;
-  bool _isChangingPin = false;
-  bool _isSaving = false;
+  // ── Core state ──
+  bool _isLoading = true;          // initial boot loader
+  bool _isUnlocking = false;       // button spinner during crypto phase
+  bool _isAdding = false;          // add-item form visible
+  bool _isUnlocked = false;        // vault shell visible
+  bool _isSetupMode = false;       // no master PIN yet
+  bool _isChangingPin = false;     // change-PIN screen visible
+  bool _isSaving = false;          // save-item in flight
+
+  /// True while the vault list is being decrypted AFTER the shell
+  /// is already visible. Drives the inline shimmer, NOT a full-screen
+  /// loader.
+  bool _isDecryptingList = false;
 
   String? _masterHash;
   String? _loadError;
@@ -39,17 +45,19 @@ class _VaultScreenState extends State<VaultScreen> {
 
   final Map<int, String> _decryptedAppNames = {};
 
+  // ── Lockout ──
   int _failedAttempts = 0;
   DateTime? _lockedUntil;
   Timer? _lockoutTimer;
+  int _lastRenderedSecond = -1;
 
+  // ── Run-id guards (cancellation for async safety) ──
   int _loadId = 0;
   int _saveId = 0;
   int _pinId = 0;
   bool _disposed = false;
 
   static const int _maxAttempts = 5;
-  // FIX V4: correct lockout ladder (first lockout = 30s, not 60s)
   static const List<int> _lockoutSeconds = [30, 60, 120, 300, 3600];
   static const String _migrationFlagKey = 'vault_migration_done_v1';
 
@@ -79,6 +87,10 @@ class _VaultScreenState extends State<VaultScreen> {
     _newMasterController.dispose();
     super.dispose();
   }
+
+  // ═════════════════════════════════════════════════════════════
+  // BOOT
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _checkMasterPassword() async {
     final runId = ++_loadId;
@@ -117,9 +129,14 @@ class _VaultScreenState extends State<VaultScreen> {
     }
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // LOCKOUT TICKER
+  // ═════════════════════════════════════════════════════════════
+
   void _startLockoutTicker() {
     _lockoutTimer?.cancel();
     if (_lockedUntil == null) return;
+    _lastRenderedSecond = _remainingSeconds();
 
     _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted || _disposed) {
@@ -128,6 +145,7 @@ class _VaultScreenState extends State<VaultScreen> {
       }
       if (_lockedUntil == null || _lockedUntil!.isBefore(DateTime.now())) {
         t.cancel();
+        _lastRenderedSecond = -1;
         setState(() {
           _lockedUntil = null;
           _failedAttempts = 0;
@@ -135,10 +153,29 @@ class _VaultScreenState extends State<VaultScreen> {
         DatabaseHelper.instance.deleteMeta('locked_until');
         DatabaseHelper.instance.deleteMeta('failed_attempts');
       } else {
-        setState(() {});
+        final secs = _remainingSeconds();
+        if (secs != _lastRenderedSecond) {
+          _lastRenderedSecond = secs;
+          setState(() {});
+        }
       }
     });
   }
+
+  int _remainingSeconds() {
+    if (_lockedUntil == null) return 0;
+    final diff = _lockedUntil!.difference(DateTime.now()).inSeconds;
+    return diff > 0 ? diff : 0;
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // SETUP MASTER PIN
+  //
+  // Timing:
+  //   Phase 1 (button spinner): BCrypt hash + setMasterPin + DB write
+  //   Phase 2 (flip to shell):  _isUnlocked=true, _isDecryptingList=true
+  //   Phase 3 (inline shimmer): _loadVault decrypts entries
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _setupMasterPassword() async {
     if (_masterController.text.length < 4) {
@@ -150,35 +187,58 @@ class _VaultScreenState extends State<VaultScreen> {
 
     FocusManager.instance.primaryFocus?.unfocus();
     final runId = ++_pinId;
-    setState(() => _isUnlocking = true);
+    setState(() => _isUnlocking = true); // ← button spinner ON
 
     try {
       final pin = _masterController.text;
-      final hash = BCrypt.hashpw(pin, BCrypt.gensalt());
 
+      // Phase 1: crypto
+      final hash = BCrypt.hashpw(pin, BCrypt.gensalt());
       await EncryptionService.setMasterPin(pin);
       await DatabaseHelper.instance.setMasterPassword(hash);
 
       if (!mounted || _disposed || runId != _pinId) return;
 
+      // Phase 2: flip to vault shell immediately
       setState(() {
         _masterHash = hash;
         _isSetupMode = false;
         _isUnlocked = true;
-        _masterController.clear();
         _isUnlocking = false;
+        _isDecryptingList = true;
+        _masterController.clear();
       });
 
       await _markMigrationDone();
+
+      // Phase 3: decrypt list inline
       await _loadVault();
     } catch (e) {
       if (!mounted || _disposed || runId != _pinId) return;
       EncryptionService.clearSession();
-      setState(() => _isUnlocking = false);
+      setState(() {
+        _isUnlocking = false;
+        _isDecryptingList = false;
+      });
       CustomAlert.show(context,
           message: "Could not create vault: $e", type: 'error');
+    } finally {
+      // Guarantee the button spinner can never get stuck.
+      if (mounted && !_disposed && runId == _pinId && _isUnlocking) {
+        setState(() => _isUnlocking = false);
+      }
     }
   }
+
+  // ═════════════════════════════════════════════════════════════
+  // UNLOCK
+  //
+  // Timing:
+  //   Phase 1 (button spinner): checkpw + setMasterPin + migration
+  //   Phase 2 (flip to shell):  _isUnlocked=true, _isDecryptingList=true
+  //   Phase 3 (inline shimmer): _loadVault decrypts entries
+  //   Phase 4 (cleanup):        deleteMeta for failed_attempts / locked_until
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _unlockVault() async {
     if (_lockedUntil != null && _lockedUntil!.isAfter(DateTime.now())) return;
@@ -192,36 +252,47 @@ class _VaultScreenState extends State<VaultScreen> {
 
     FocusManager.instance.primaryFocus?.unfocus();
     final runId = ++_pinId;
-    setState(() => _isUnlocking = true);
+    setState(() => _isUnlocking = true); // ← button spinner ON
 
     try {
       final pin = _masterController.text;
+
+      // Phase 1: crypto + migration
       await EncryptionService.setMasterPin(pin);
       if (!mounted || _disposed || runId != _pinId) return;
 
       await _runMigrationIfNeeded();
       if (!mounted || _disposed || runId != _pinId) return;
 
-      // FIX V3: set _isUnlocked before loading so the UI shows the vault
+      // Phase 2: flip to vault shell immediately
       setState(() {
         _isUnlocked = true;
+        _isUnlocking = false;
+        _isDecryptingList = true;
         _masterController.clear();
         _failedAttempts = 0;
       });
 
+      // Phase 3: decrypt list inline
       await _loadVault();
       if (!mounted || _disposed || runId != _pinId) return;
 
-      setState(() => _isUnlocking = false);
-
+      // Phase 4: clear lockout metas
       await DatabaseHelper.instance.deleteMeta('failed_attempts');
       await DatabaseHelper.instance.deleteMeta('locked_until');
     } catch (e) {
       if (!mounted || _disposed || runId != _pinId) return;
       EncryptionService.clearSession();
-      setState(() => _isUnlocking = false);
+      setState(() {
+        _isUnlocking = false;
+        _isDecryptingList = false;
+      });
       CustomAlert.show(context,
           message: "Unlock failed: $e", type: 'error');
+    } finally {
+      if (mounted && !_disposed && runId == _pinId && _isUnlocking) {
+        setState(() => _isUnlocking = false);
+      }
     }
   }
 
@@ -229,7 +300,6 @@ class _VaultScreenState extends State<VaultScreen> {
     final next = _failedAttempts + 1;
 
     if (next >= _maxAttempts) {
-      // FIX V4: index = 0 on first lockout → 30s
       final idx = (next - _maxAttempts).clamp(0, _lockoutSeconds.length - 1);
       final lockSeconds = _lockoutSeconds[idx];
       final until = DateTime.now().add(Duration(seconds: lockSeconds));
@@ -260,8 +330,10 @@ class _VaultScreenState extends State<VaultScreen> {
         type: 'error');
   }
 
-  /// FIX V1: Re-encrypt ALL entries in memory first, then write to DB.
-  /// Never leave a half-migrated state.
+  // ═════════════════════════════════════════════════════════════
+  // CHANGE MASTER PIN
+  // ═════════════════════════════════════════════════════════════
+
   Future<void> _changeMasterPin() async {
     if (_oldMasterController.text.isEmpty ||
         _newMasterController.text.length < 4) {
@@ -286,11 +358,11 @@ class _VaultScreenState extends State<VaultScreen> {
     setState(() => _isChangingPin = true);
 
     try {
-      // 1. Read all rows.
+      // 1. Read rows
       final rows = await DatabaseHelper.instance.getVaultItems();
       if (!mounted || _disposed || runId != _pinId) return;
 
-      // 2. Decrypt everything with the OLD pin, into memory.
+      // 2. Decrypt everything with OLD pin into memory
       await EncryptionService.setMasterPin(oldPin);
 
       final staged = <int, Map<String, String>>{};
@@ -325,7 +397,7 @@ class _VaultScreenState extends State<VaultScreen> {
         };
       }
 
-      // 3. Switch session to new pin and encrypt staged values.
+      // 3. Switch to NEW pin and re-encrypt
       await EncryptionService.setMasterPin(newPin);
 
       final written = <int, Map<String, String>>{};
@@ -341,7 +413,7 @@ class _VaultScreenState extends State<VaultScreen> {
         if (!mounted || _disposed || runId != _pinId) return;
       }
 
-      // 4. Persist everything and update hash in one pass.
+      // 4. Persist all rows
       for (final entry in written.entries) {
         final id = entry.key;
         final v = entry.value;
@@ -355,6 +427,7 @@ class _VaultScreenState extends State<VaultScreen> {
         if (!mounted || _disposed || runId != _pinId) return;
       }
 
+      // 5. Update hash
       final newHash = BCrypt.hashpw(newPin, BCrypt.gensalt());
       await DatabaseHelper.instance.setMasterPassword(newHash);
       if (!mounted || _disposed || runId != _pinId) return;
@@ -362,6 +435,7 @@ class _VaultScreenState extends State<VaultScreen> {
       setState(() {
         _masterHash = newHash;
         _isChangingPin = false;
+        _isDecryptingList = true;
         _oldMasterController.clear();
         _newMasterController.clear();
       });
@@ -373,14 +447,19 @@ class _VaultScreenState extends State<VaultScreen> {
     } catch (e) {
       if (!mounted || _disposed || runId != _pinId) return;
       EncryptionService.clearSession();
-      setState(() {
-        _isChangingPin = false;
-      });
       CustomAlert.show(context,
           message: "Change PIN failed (no data changed): $e",
           type: 'error');
+    } finally {
+      if (mounted && !_disposed && runId == _pinId && _isChangingPin) {
+        setState(() => _isChangingPin = false);
+      }
     }
   }
+
+  // ═════════════════════════════════════════════════════════════
+  // MIGRATION
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _markMigrationDone() async {
     await DatabaseHelper.instance.setMeta(_migrationFlagKey, '1');
@@ -427,27 +506,46 @@ class _VaultScreenState extends State<VaultScreen> {
     await _markMigrationDone();
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // LOAD VAULT LIST
+  // ─────────────────────────────────────────────────────────────
+  // Always clears _isDecryptingList — on success AND on error.
+  // ═════════════════════════════════════════════════════════════
+
   Future<void> _loadVault() async {
     final runId = ++_loadId;
     try {
       final items = await DatabaseHelper.instance.getVaultItems();
       if (!mounted || _disposed || runId != _loadId) return;
 
-      _decryptedAppNames.clear();
+      final temp = <int, String>{};
       for (final item in items) {
         final id = item['id'] as int;
-        _decryptedAppNames[id] =
+        temp[id] =
         await EncryptionService.decrypt(item['appName'] as String);
         if (!mounted || _disposed || runId != _loadId) return;
       }
 
       if (!mounted || _disposed || runId != _loadId) return;
-      setState(() => _vaultItems = items);
+      setState(() {
+        _decryptedAppNames
+          ..clear()
+          ..addAll(temp);
+        _vaultItems = items;
+        _isDecryptingList = false;
+      });
     } catch (e) {
       if (!mounted || _disposed || runId != _loadId) return;
-      setState(() => _loadError = e.toString());
+      setState(() {
+        _loadError = e.toString();
+        _isDecryptingList = false;
+      });
     }
   }
+
+  // ═════════════════════════════════════════════════════════════
+  // SAVE ITEM
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _saveItem() async {
     if (_appController.text.isEmpty ||
@@ -493,8 +591,10 @@ class _VaultScreenState extends State<VaultScreen> {
       _passController.clear();
       _notesController.clear();
 
-      // FIX V2: only hide the form after successful save.
-      setState(() => _isAdding = false);
+      setState(() {
+        _isAdding = false;
+        _isDecryptingList = true;
+      });
 
       await _loadVault();
       if (!mounted || _disposed || runId != _saveId) return;
@@ -503,13 +603,16 @@ class _VaultScreenState extends State<VaultScreen> {
           message: "Password Encrypted & Saved!", type: 'success');
     } catch (e) {
       if (!mounted || _disposed || runId != _saveId) return;
-      // Keep form open so user doesn't lose input.
       CustomAlert.show(context,
           message: "Failed to save: $e", type: 'error');
     } finally {
       _isSaving = false;
     }
   }
+
+  // ═════════════════════════════════════════════════════════════
+  // ITEM ACTIONS
+  // ═════════════════════════════════════════════════════════════
 
   Future<void> _copyPassword(String encryptedPass) async {
     try {
@@ -540,9 +643,11 @@ class _VaultScreenState extends State<VaultScreen> {
       await DatabaseHelper.instance.deleteVaultItem(id);
       if (!mounted || _disposed) return;
       _decryptedAppNames.remove(id);
+      setState(() => _isDecryptingList = true);
       await _loadVault();
     } catch (e) {
       if (!mounted || _disposed) return;
+      setState(() => _isDecryptingList = false);
       CustomAlert.show(context,
           message: "Delete failed: $e", type: 'error');
     }
@@ -619,10 +724,14 @@ class _VaultScreenState extends State<VaultScreen> {
     }
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // BUILD
+  // ═════════════════════════════════════════════════════════════
+
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 250),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
       child: _buildBody(),
@@ -655,34 +764,31 @@ class _VaultScreenState extends State<VaultScreen> {
         key: const ValueKey('vault-setup'),
         title: "CREATE MASTER PIN",
         subtitle: "Set a secure PIN to protect your vault.",
-        buttonText: _isUnlocking ? 'CREATING...' : 'CREATE VAULT',
+        buttonText: 'CREATE VAULT',
         onPressed: _isUnlocking ? () {} : _setupMasterPassword,
         controller: _masterController,
+        showSpinner: _isUnlocking,
       );
     }
 
     if (!_isUnlocked) {
-      final locked = _lockedUntil != null && _lockedUntil!.isAfter(DateTime.now());
+      final locked =
+          _lockedUntil != null && _lockedUntil!.isAfter(DateTime.now());
       return _buildAuthScreen(
         key: const ValueKey('vault-locked'),
         title: "VAULT LOCKED",
         subtitle: locked
             ? "Too many attempts. Try again in ${_remainingSeconds()}s."
             : "Enter your Master PIN to unlock.",
-        buttonText: _isUnlocking ? 'UNLOCKING...' : 'UNLOCK',
+        buttonText: 'UNLOCK',
         onPressed: locked || _isUnlocking ? () {} : _unlockVault,
         controller: _masterController,
+        showSpinner: _isUnlocking,
       );
     }
 
     if (_isChangingPin) return _buildChangePinScreen();
     return _buildVaultContent();
-  }
-
-  int _remainingSeconds() {
-    if (_lockedUntil == null) return 0;
-    final diff = _lockedUntil!.difference(DateTime.now()).inSeconds;
-    return diff > 0 ? diff : 0;
   }
 
   Widget _buildChangePinScreen() {
@@ -716,8 +822,9 @@ class _VaultScreenState extends State<VaultScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () =>
-                        setState(() => _isChangingPin = false),
+                    onPressed: _isChangingPin
+                        ? null
+                        : () => setState(() => _isChangingPin = false),
                     style: OutlinedButton.styleFrom(
                         side: const BorderSide(
                             color: SecureSphereColors.paleSlate)),
@@ -730,11 +837,12 @@ class _VaultScreenState extends State<VaultScreen> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _changeMasterPin,
+                    onPressed: _isChangingPin ? null : _changeMasterPin,
                     style: ElevatedButton.styleFrom(
                         backgroundColor: SecureSphereColors.pacificBlue),
-                    child: const Text('UPDATE PIN',
-                        style: TextStyle(
+                    child: Text(
+                        _isChangingPin ? 'UPDATING...' : 'UPDATE PIN',
+                        style: const TextStyle(
                             fontFamily: 'Orbitron',
                             color: SecureSphereColors.inkBlack,
                             fontWeight: FontWeight.bold)),
@@ -765,7 +873,9 @@ class _VaultScreenState extends State<VaultScreen> {
           IconButton(
             icon: const Icon(Icons.settings,
                 color: SecureSphereColors.paleSlate),
-            onPressed: () => setState(() => _isChangingPin = true),
+            onPressed: _isDecryptingList
+                ? null
+                : () => setState(() => _isChangingPin = true),
           ),
           IconButton(
             icon: const Icon(Icons.lock, color: SecureSphereColors.alertRed),
@@ -775,6 +885,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 _isUnlocked = false;
                 _vaultItems = [];
                 _decryptedAppNames.clear();
+                _isDecryptingList = false;
               });
             },
           ),
@@ -851,7 +962,9 @@ class _VaultScreenState extends State<VaultScreen> {
             _buildLabel('SAVED PASSWORDS'),
             const SizedBox(height: 16),
 
-            if (_vaultItems.isEmpty)
+            if (_isDecryptingList)
+              _buildInlineShimmer()
+            else if (_vaultItems.isEmpty)
               const Center(
                 child: Text('No passwords saved yet.',
                     style: TextStyle(
@@ -953,6 +1066,22 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
+  Widget _buildInlineShimmer() {
+    return Column(
+      children: List.generate(
+        3,
+            (_) => Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          height: 64,
+          decoration: BoxDecoration(
+            color: SecureSphereColors.prussianBlue.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAuthScreen({
     required Key key,
     required String title,
@@ -960,6 +1089,7 @@ class _VaultScreenState extends State<VaultScreen> {
     required String buttonText,
     required VoidCallback onPressed,
     required TextEditingController controller,
+    bool showSpinner = false,
   }) {
     return Scaffold(
       key: key,
@@ -993,6 +1123,7 @@ class _VaultScreenState extends State<VaultScreen> {
                   controller: controller,
                   obscureText: true,
                   textAlign: TextAlign.center,
+                  enabled: !showSpinner,
                   style: const TextStyle(
                       fontFamily: 'Orbitron',
                       color: SecureSphereColors.white,
@@ -1018,7 +1149,15 @@ class _VaultScreenState extends State<VaultScreen> {
                   onPressed: onPressed,
                   style: ElevatedButton.styleFrom(
                       backgroundColor: SecureSphereColors.pacificBlue),
-                  child: Text(buttonText,
+                  child: showSpinner
+                      ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: SecureSphereColors.inkBlack),
+                  )
+                      : Text(buttonText,
                       style: const TextStyle(
                           fontFamily: 'Orbitron',
                           color: SecureSphereColors.inkBlack,

@@ -32,15 +32,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
   }
 
   Future<void> _checkUrl() async {
-    String url = _urlController.text.trim();
-
-    if (url.isNotEmpty &&
-        !url.startsWith('http://') &&
-        !url.startsWith('https://')) {
-      url = 'https://$url';
-    }
-
-    if (url.isEmpty || !url.contains('.')) {
+    final normalized = QrApiService.normalizeUrl(_urlController.text);
+    if (normalized == null) {
       CustomAlert.show(context,
           message: "Please enter a valid URL.", type: 'warning');
       return;
@@ -55,7 +48,7 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
     });
 
     try {
-      final result = await _apiService.checkUrlSafetyCombined(url);
+      final result = await _apiService.checkUrlSafetyCombined(normalized);
       if (!mounted || _disposed || runId != _requestId) return;
       setState(() {
         _resultType = result;
@@ -127,7 +120,6 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
             ),
           ),
           const SizedBox(height: 24),
-
           _buildTextField(
             label: 'WEBSITE URL',
             hint: 'e.g., example.com or 1.2.3.4',
@@ -135,7 +127,6 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
             keyboardType: TextInputType.url,
           ),
           const SizedBox(height: 24),
-
           SizedBox(
             width: double.infinity,
             height: 50,
@@ -158,19 +149,30 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
               ),
             ),
           ),
-
           const SizedBox(height: 40),
-
           if (_hasSearched) ...[
             if (_resultType == 'safe') ...[
               _buildResultCard(
-                color: SecureSphereColors.laserGreen,
-                icon: Icons.verified_user,
-                title: 'NO THREATS FOUND',
+                color: SecureSphereColors.amber,
+                icon: Icons.help_outline,
+                title: 'NO KNOWN THREATS',
                 description:
-                'Google Safe Browsing and VirusTotal found no threats. '
-                    'Note: brand-new phishing pages may not be listed yet. '
-                    'Proceed cautiously.',
+                'Google Safe Browsing and VirusTotal have no record of this '
+                    'URL being malicious. This does NOT guarantee the site is safe '
+                    '— brand-new phishing or malicious pages often are not listed '
+                    'yet. Proceed cautiously.',
+              ),
+            ] else if (_resultType == 'unknown_domain') ...[
+              _buildResultCard(
+                color: SecureSphereColors.amber,
+                icon: Icons.question_mark,
+                title: 'UNVERIFIED DOMAIN',
+                description:
+                'Neither Google Safe Browsing nor VirusTotal has an established '
+                    'record of this URL. That is common for new or low-traffic '
+                    'sites, but it also means no one has verified it as safe. '
+                    'Treat it with caution — especially if it asks for '
+                    'credentials, payment, or downloads.',
               ),
             ] else if (_resultType == 'malware') ...[
               _buildResultCard(
@@ -178,7 +180,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
                 icon: Icons.bug_report,
                 title: 'MALWARE DETECTED',
                 description:
-                'This link leads to a website that distributes malicious software. Do NOT proceed.',
+                'This link leads to a website that distributes malicious '
+                    'software. Do NOT proceed.',
               ),
             ] else if (_resultType == 'phishing') ...[
               _buildResultCard(
@@ -186,7 +189,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
                 icon: Icons.phishing,
                 title: 'PHISHING ALERT',
                 description:
-                'This is a deceptive website trying to steal your credentials. Do NOT proceed.',
+                'This is a deceptive website trying to steal your credentials. '
+                    'Do NOT proceed.',
               ),
             ] else if (_resultType == 'unwanted_software') ...[
               _buildResultCard(
@@ -194,7 +198,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
                 icon: Icons.warning,
                 title: 'UNWANTED SOFTWARE',
                 description:
-                'This link may lead to adware or potentially harmful applications. Proceed with caution.',
+                'This link may lead to adware or potentially harmful '
+                    'applications. Proceed with caution.',
               ),
             ] else if (_resultType == 'suspicious_vt') ...[
               _buildResultCard(
@@ -202,8 +207,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
                 icon: Icons.gpp_bad,
                 title: 'SUSPICIOUS LINK',
                 description:
-                'Google had no record, but VirusTotal engines flagged this URL as malicious. '
-                    'Treat it as dangerous — do NOT open.',
+                'Google had no record, but VirusTotal engines flagged this URL '
+                    'as malicious. Treat it as dangerous — do NOT open.',
               ),
             ] else if (_resultType == 'ip_safe') ...[
               _buildResultCard(
@@ -221,7 +226,8 @@ class _UrlScannerScreenState extends State<UrlScannerScreen> {
                 icon: Icons.error_outline,
                 title: 'CHECK FAILED',
                 description:
-                'Could not check the URL. Please check your internet connection.',
+                'Could not check the URL. Please check your internet connection '
+                    'or try again later.',
               ),
             ],
           ],

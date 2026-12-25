@@ -46,6 +46,10 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // BIOMETRIC AVAILABILITY (boot)
+  // ═════════════════════════════════════════════════════════════
+
   Future<void> _checkBiometrics() async {
     if (BiometricService.cachedBiometricEnabled != null) {
       if (!mounted || _disposed) return;
@@ -68,6 +72,28 @@ class _LoginScreenState extends State<LoginScreen> {
     BiometricService.cachedBiometricEnabled = _canUseBiometrics;
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // NAVIGATE TO DASHBOARD (single place, no alert mixing)
+  // ─────────────────────────────────────────────────────────────
+  // Called AFTER the async work is done and validated.
+  // The success message is shown on the Dashboard, NOT here.
+  // ═════════════════════════════════════════════════════════════
+
+  void _goToDashboard({required String welcomeMessage}) {
+    if (!mounted || _disposed) return;
+    Navigator.of(context).pushReplacement(
+      SmoothPageRoute(
+        builder: (context) => DashboardScreen(
+          welcomeMessage: welcomeMessage,
+        ),
+      ),
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // MANUAL LOGIN
+  // ═════════════════════════════════════════════════════════════
+
   Future<void> _handleLogin() async {
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
@@ -86,22 +112,16 @@ class _LoginScreenState extends State<LoginScreen> {
       final user = await _userRepository.login(username, password);
       if (!mounted || _disposed || runId != _loginId) return;
 
-      if (user != null) {
-        CustomAlert.show(context,
-            message: "Welcome back, ${user.firstName}!", type: 'success');
-
-        // 👈 FIX: Wait 400ms for the alert to slide down smoothly before page transition
-        await Future.delayed(const Duration(milliseconds: 400));
-        if (!mounted || _disposed || runId != _loginId) return;
-
-        Navigator.of(context).pushReplacement(
-          SmoothPageRoute(builder: (context) => const DashboardScreen()),
-        );
-      } else {
+      if (user == null) {
         setState(() => _isLoading = false);
         CustomAlert.show(context,
             message: "Invalid username or password.", type: 'error');
+        return;
       }
+
+      // Success: no alert on this screen — let the transition happen
+      // cleanly and show the welcome on the Dashboard.
+      _goToDashboard(welcomeMessage: "Welcome back, ${user.firstName}!");
     } catch (e) {
       if (!mounted || _disposed || runId != _loginId) return;
       setState(() => _isLoading = false);
@@ -110,38 +130,57 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _handleBiometricLogin() async {
-    final runId = ++_bioId;
-    final authenticated = await _biometricService.authenticateUser();
-    if (!mounted || _disposed || runId != _bioId) return;
+  // ═════════════════════════════════════════════════════════════
+  // BIOMETRIC LOGIN
+  // ═════════════════════════════════════════════════════════════
 
-    if (authenticated) {
+  Future<void> _handleBiometricLogin() async {
+    if (_isLoading) return;          // guard double-tap
+    final runId = ++_bioId;
+    setState(() => _isLoading = true); // ← now spinner covers bio too
+
+    try {
+      final authenticated =
+      await _biometricService.authenticateUser();
+      if (!mounted || _disposed || runId != _bioId) return;
+
+      if (!authenticated) {
+        setState(() => _isLoading = false);
+        CustomAlert.show(context,
+            message: "Fingerprint authentication failed.", type: 'error');
+        return;
+      }
+
       final user = await _userRepository.getUser();
       if (!mounted || _disposed || runId != _bioId) return;
 
-      if (user != null) {
-        CustomAlert.show(context,
-            message: "Fingerprint Verified!", type: 'success');
-
-        // 👈 FIX: Wait 400ms for the alert here too
-        await Future.delayed(const Duration(milliseconds: 400));
-        if (!mounted || _disposed || runId != _bioId) return;
-
-        Navigator.of(context).pushReplacement(
-          SmoothPageRoute(builder: (context) => const DashboardScreen()),
-        );
-      } else {
+      if (user == null) {
+        setState(() => _isLoading = false);
         CustomAlert.show(context,
             message: "No user found. Please login manually.", type: 'error');
+        return;
       }
-    } else {
+
+      _goToDashboard(
+        welcomeMessage:
+        "Fingerprint Verified — Welcome back, ${user.firstName}!",
+      );
+    } catch (e) {
+      if (!mounted || _disposed || runId != _bioId) return;
+      setState(() => _isLoading = false);
       CustomAlert.show(context,
-          message: "Fingerprint authentication failed.", type: 'error');
+          message: "Biometric login error.", type: 'error');
     }
   }
 
+  // ═════════════════════════════════════════════════════════════
+  // BUILD
+  // ═════════════════════════════════════════════════════════════
+
   @override
   Widget build(BuildContext context) {
+    final busy = _isLoading;
+
     return Scaffold(
       backgroundColor: SecureSphereColors.inkBlack,
       body: SafeArea(
@@ -189,38 +228,48 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 40),
 
-                // USERNAME FIELD
+                // USERNAME
                 TextField(
                   controller: _usernameController,
+                  enabled: !busy,
                   style: const TextStyle(
                     fontFamily: 'Orbitron',
                     color: Colors.white,
                   ),
-                  decoration: _inputDecoration('Username', Icons.person_outline),
+                  decoration:
+                  _inputDecoration('Username', Icons.person_outline),
                   textInputAction: TextInputAction.next,
                 ),
                 const SizedBox(height: 20),
 
-                // PASSWORD FIELD
+                // PASSWORD
                 TextField(
                   controller: _passwordController,
+                  enabled: !busy,
                   obscureText: _obscurePassword,
                   style: const TextStyle(
                     fontFamily: 'Orbitron',
                     color: Colors.white,
                   ),
-                  decoration: _inputDecoration('Password', Icons.lock_outline).copyWith(
+                  decoration:
+                  _inputDecoration('Password', Icons.lock_outline)
+                      .copyWith(
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                        _obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
                         color: SecureSphereColors.paleSlate,
                         size: 20,
                       ),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      onPressed: busy
+                          ? null
+                          : () => setState(
+                              () => _obscurePassword = !_obscurePassword),
                     ),
                   ),
                   textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _isLoading ? null : _handleLogin(),
+                  onSubmitted: (_) => busy ? null : _handleLogin(),
                 ),
                 const SizedBox(height: 12),
 
@@ -228,12 +277,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: _isLoading
+                    onPressed: busy
                         ? null
                         : () {
                       Navigator.of(context).push(
                         SmoothPageRoute(
-                          builder: (context) => const ForgotPasswordScreen(),
+                          builder: (context) =>
+                          const ForgotPasswordScreen(),
                         ),
                       );
                     },
@@ -250,22 +300,33 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // LOGIN BUTTON
+                // LOGIN BUTTON — spinner inside, not text swap
                 SizedBox(
                   width: double.infinity,
                   height: 52,
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _handleLogin,
+                    onPressed: busy ? null : _handleLogin,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: SecureSphereColors.pacificBlue,
-                      disabledBackgroundColor: SecureSphereColors.pacificBlue.withValues(alpha: 0.5),
+                      disabledBackgroundColor:
+                      SecureSphereColors.pacificBlue
+                          .withValues(alpha: 0.5),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: Text(
-                      _isLoading ? 'LOGGING IN...' : 'LOGIN',
-                      style: const TextStyle(
+                    child: busy
+                        ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: SecureSphereColors.inkBlack,
+                      ),
+                    )
+                        : const Text(
+                      'LOGIN',
+                      style: TextStyle(
                         fontFamily: 'Orbitron',
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -280,11 +341,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 // BIOMETRICS
                 if (_canUseBiometrics)
                   IconButton(
-                    onPressed: _isLoading ? null : _handleBiometricLogin,
-                    icon: const Icon(
+                    onPressed: busy ? null : _handleBiometricLogin,
+                    icon: Icon(
                       Icons.fingerprint,
                       size: 48,
-                      color: SecureSphereColors.laserGreen,
+                      color: busy
+                          ? SecureSphereColors.laserGreen
+                          .withValues(alpha: 0.4)
+                          : SecureSphereColors.laserGreen,
                     ),
                     tooltip: 'Login with Biometrics',
                   ),
@@ -303,7 +367,8 @@ class _LoginScreenState extends State<LoginScreen> {
         fontFamily: 'Orbitron',
         color: SecureSphereColors.paleSlate,
       ),
-      prefixIcon: Icon(icon, color: SecureSphereColors.pacificBlue, size: 20),
+      prefixIcon:
+      Icon(icon, color: SecureSphereColors.pacificBlue, size: 20),
       filled: true,
       fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.3),
       enabledBorder: OutlineInputBorder(
