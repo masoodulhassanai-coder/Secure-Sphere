@@ -35,7 +35,11 @@ import 'steganography_screen.dart';
 import 'crypto_home_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  /// Optional welcome message shown as a snackbar after the first frame.
+  /// Passed from LoginScreen on successful login / biometric auth.
+  final String? welcomeMessage;
+
+  const DashboardScreen({super.key, this.welcomeMessage});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -80,6 +84,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _loadData();
+
+    // ── Welcome snackbar (from LoginScreen) ──
+    // Fires AFTER the first frame so the dashboard is already painted
+    // and the transition has fully settled. No overlap with route anim.
+    if (widget.welcomeMessage != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger == null) return;
+
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.welcomeMessage!,
+              style: const TextStyle(
+                fontFamily: 'Orbitron',
+                color: SecureSphereColors.inkBlack,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            backgroundColor: SecureSphereColors.laserGreen,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        );
+      });
+    }
   }
 
   @override
@@ -187,7 +222,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     }
 
-    // 👈 FIX: Added gaplessPlayback and cacheWidth/Height to prevent lag
     return ClipOval(
       child: Image.file(
         File(imagePath),
@@ -195,7 +229,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         height: 100,
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        cacheWidth: 250, // Instantly loads a smaller version of the image
+        cacheWidth: 250,
         cacheHeight: 250,
         errorBuilder: (context, error, stackTrace) {
           return const Icon(
@@ -707,7 +741,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            'Secure Sphere v2.1.1',
+                            'Secure Sphere v2.2.0',
                             style: TextStyle(
                               fontFamily: 'Orbitron',
                               color: SecureSphereColors.paleSlate
