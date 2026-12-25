@@ -29,8 +29,7 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
   Future<void> _checkSsl() async {
     String input = _urlController.text.trim();
     if (input.isEmpty) {
-      CustomAlert.show(context,
-          message: "Please enter a domain.", type: 'warning');
+      CustomAlert.show(context, message: "Please enter a domain.", type: 'warning');
       return;
     }
 
@@ -73,35 +72,28 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
           );
         });
       } else {
-        CustomAlert.show(context,
-            message: "Could not retrieve certificate.", type: 'error');
+        CustomAlert.show(context, message: "Could not retrieve certificate.", type: 'error');
       }
     } on HandshakeException catch (_) {
-      // Certificate / TLS problem — site may be reachable but cert is bad
       if (!mounted || _disposed || runId != _requestId) return;
       CustomAlert.show(
         context,
-        message:
-        "The site's SSL certificate is invalid, expired, or not trusted.",
+        message: "The site's SSL certificate is invalid, expired, or not trusted.",
         type: 'error',
       );
     } on SocketException catch (_) {
-      // Network / DNS problem — cannot reach the host at all
       if (!mounted || _disposed || runId != _requestId) return;
       CustomAlert.show(
         context,
-        message:
-        "Could not reach the domain. Check the URL and your network.",
+        message: "Could not reach the domain. Check the URL and your network.",
         type: 'error',
       );
     } on FormatException catch (_) {
       if (!mounted || _disposed || runId != _requestId) return;
-      CustomAlert.show(context,
-          message: "Invalid URL format.", type: 'error');
+      CustomAlert.show(context, message: "Invalid URL format.", type: 'error');
     } catch (e) {
       if (!mounted || _disposed || runId != _requestId) return;
-      CustomAlert.show(context,
-          message: "Unexpected error: $e", type: 'error');
+      CustomAlert.show(context, message: "Unexpected error: $e", type: 'error');
     } finally {
       client?.close(force: true);
       if (mounted && !_disposed && runId == _requestId) {
@@ -136,6 +128,39 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
     return raw;
   }
 
+  // 👇 Full screen loading overlay
+  Widget _buildLoadingOverlay() {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.85),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(
+                color: SecureSphereColors.pacificBlue,
+                strokeWidth: 3,
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Connecting to server...\nFetching SSL certificate',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'Orbitron',
+                  color: SecureSphereColors.white.withValues(alpha: 0.9),
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -153,81 +178,89 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
         ),
         iconTheme: const IconThemeData(color: SecureSphereColors.white),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Enter a domain to inspect its SSL/TLS certificate.',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: SecureSphereColors.paleSlate,
-                fontSize: 14,
-              ),
-            ),
-            const SizedBox(height: 20),
-            TextField(
-              controller: _urlController,
-              keyboardType: TextInputType.url,
-              style: const TextStyle(
-                fontFamily: 'Orbitron',
-                color: SecureSphereColors.white,
-              ),
-              onSubmitted: (_) => _checkSsl(),
-              decoration: InputDecoration(
-                hintText: 'e.g., google.com',
-                hintStyle: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: SecureSphereColors.paleSlate.withValues(alpha: 0.5),
-                ),
-                filled: true,
-                fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
-                contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(
-                    color: SecureSphereColors.pacificBlue,
-                    width: 1.5,
+      // 👇 Wrapped in Stack for the overlay
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Enter a domain to inspect its SSL/TLS certificate.',
+                  style: TextStyle(
+                    fontFamily: 'Orbitron',
+                    color: SecureSphereColors.paleSlate,
+                    fontSize: 14,
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: _isLoading ? null : _checkSsl,
-                icon: const Icon(
-                  Icons.security,
-                  color: SecureSphereColors.inkBlack,
-                ),
-                label: Text(
-                  _isLoading ? 'CHECKING...' : 'CHECK CERTIFICATE',
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _urlController,
+                  keyboardType: TextInputType.url,
+                  enabled: !_isLoading, // Disable while checking
                   style: const TextStyle(
                     fontFamily: 'Orbitron',
-                    fontWeight: FontWeight.bold,
-                    color: SecureSphereColors.inkBlack,
+                    color: SecureSphereColors.white,
+                  ),
+                  onSubmitted: (_) => _checkSsl(),
+                  decoration: InputDecoration(
+                    hintText: 'e.g., google.com',
+                    hintStyle: TextStyle(
+                      fontFamily: 'Orbitron',
+                      color: SecureSphereColors.paleSlate.withValues(alpha: 0.5),
+                    ),
+                    filled: true,
+                    fillColor: SecureSphereColors.prussianBlue.withValues(alpha: 0.5),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: SecureSphereColors.pacificBlue,
+                        width: 1.5,
+                      ),
+                    ),
                   ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: SecureSphereColors.pacificBlue,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: _isLoading ? null : _checkSsl,
+                    icon: const Icon(
+                      Icons.security,
+                      color: SecureSphereColors.inkBlack,
+                    ),
+                    label: const Text(
+                      'CHECK CERTIFICATE',
+                      style: TextStyle(
+                        fontFamily: 'Orbitron',
+                        fontWeight: FontWeight.bold,
+                        color: SecureSphereColors.inkBlack,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: SecureSphereColors.pacificBlue,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 24),
+                if (_result != null) _buildResultCard(_result!),
+              ],
             ),
-            const SizedBox(height: 24),
-            if (_result != null) _buildResultCard(_result!),
-          ],
-        ),
+          ),
+
+          // 👇 The overlay
+          if (_isLoading) _buildLoadingOverlay(),
+        ],
       ),
     );
   }
@@ -242,14 +275,12 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
       statusColor = Colors.redAccent;
       statusIcon = Icons.error;
       statusLabel = 'EXPIRED';
-      statusMessage =
-      'This certificate has expired. The site is not secure.';
+      statusMessage = 'This certificate has expired. The site is not secure.';
     } else if (r.isExpiringSoon) {
       statusColor = Colors.amber;
       statusIcon = Icons.warning_amber_rounded;
       statusLabel = 'EXPIRING SOON';
-      statusMessage =
-      'Certificate expires in ${r.daysLeft} days. Renew soon.';
+      statusMessage = 'Certificate expires in ${r.daysLeft} days. Renew soon.';
     } else {
       statusColor = Colors.greenAccent;
       statusIcon = Icons.verified_user;
@@ -299,26 +330,12 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
           ),
         ),
         const SizedBox(height: 16),
-
-        _buildInfoCard(
-          icon: Icons.language,
-          label: 'DOMAIN',
-          value: r.domain,
-        ),
+        _buildInfoCard(icon: Icons.language, label: 'DOMAIN', value: r.domain),
         const SizedBox(height: 10),
-        _buildInfoCard(
-          icon: Icons.badge,
-          label: 'ISSUED TO',
-          value: r.subject,
-        ),
+        _buildInfoCard(icon: Icons.badge, label: 'ISSUED TO', value: r.subject),
         const SizedBox(height: 10),
-        _buildInfoCard(
-          icon: Icons.verified_outlined,
-          label: 'ISSUED BY',
-          value: r.issuer,
-        ),
+        _buildInfoCard(icon: Icons.verified_outlined, label: 'ISSUED BY', value: r.issuer),
         const SizedBox(height: 10),
-
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(16),
@@ -334,11 +351,7 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
             children: [
               Row(
                 children: [
-                  const Icon(
-                    Icons.calendar_today,
-                    color: SecureSphereColors.paleSlate,
-                    size: 16,
-                  ),
+                  const Icon(Icons.calendar_today, color: SecureSphereColors.paleSlate, size: 16),
                   const SizedBox(width: 8),
                   const Text(
                     'VALIDITY PERIOD',
@@ -360,7 +373,6 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
           ),
         ),
         const SizedBox(height: 16),
-
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -371,11 +383,7 @@ class _SslCheckerScreenState extends State<SslCheckerScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.info_outline,
-                color: Colors.amber,
-                size: 16,
-              ),
+              const Icon(Icons.info_outline, color: Colors.amber, size: 16),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
