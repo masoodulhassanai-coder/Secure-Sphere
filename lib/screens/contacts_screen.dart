@@ -16,6 +16,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
   final _storage = ContactsStorage();
 
   bool _isLoading = true;
+  bool _isRefreshing = false; // New state for the manual refresh button
   List<Contact> _contacts = [];
 
   int _loadId = 0;
@@ -41,7 +42,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
     if (!_wasVisible && isVisible) {
       final since = DateTime.now().difference(_lastRefresh);
       if (since.inSeconds >= 1) {
-        _load();
+        _load(isRefresh: true);
       }
     }
     _wasVisible = isVisible;
@@ -54,8 +55,14 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool isRefresh = false}) async {
     final runId = ++_loadId;
+
+    if (isRefresh) {
+      if (mounted) setState(() => _isRefreshing = true);
+    } else {
+      if (mounted) setState(() => _isLoading = true);
+    }
 
     if (!_migrated) {
       try {
@@ -68,13 +75,11 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
 
     if (!mounted || _disposed || runId != _loadId) return;
 
-    // DEBUG PRINT: Check your terminal to see if it finds the contacts
-    debugPrint("=== CONTACTS LOADED: ${contacts.length} ===");
-
     _lastRefresh = DateTime.now();
     setState(() {
       _contacts = contacts;
       _isLoading = false;
+      _isRefreshing = false;
     });
   }
 
@@ -93,186 +98,82 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
 
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: SecureSphereColors.prussianBlue,
-          title: const Text(
-            'Add Contact Key',
-            style: TextStyle(
-              color: Colors.white,
-              fontFamily: 'Orbitron',
-              fontSize: 16,
-            ),
+      // 👇 FIX: Allows dialog to resize when keyboard opens
+      builder: (context) => AlertDialog(
+        backgroundColor: SecureSphereColors.prussianBlue,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: const Text(
+          'Add Contact Key',
+          style: TextStyle(
+            color: Colors.white,
+            fontFamily: 'Orbitron',
+            fontSize: 16,
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  onChanged: (_) => setDialogState(() {}),
-                  style: const TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: Colors.white,
-                  ),
-                  decoration: _dialogInputDecoration(
-                    'Contact Name',
-                    'e.g., "John", "Dad", "Work"',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'KEY TYPE',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      color: Colors.white54,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setDialogState(() => keyType = 'public'),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: keyType == 'public'
-                                ? Colors.greenAccent.withValues(alpha: 0.15)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: keyType == 'public'
-                                  ? Colors.greenAccent
-                                  : Colors.white24,
-                              width: keyType == 'public' ? 1.5 : 1,
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.public,
-                                color: keyType == 'public'
-                                    ? Colors.greenAccent
-                                    : Colors.white54,
-                                size: 18,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Public',
-                                style: TextStyle(
-                                  fontFamily: 'Orbitron',
-                                  color: keyType == 'public'
-                                      ? Colors.greenAccent
-                                      : Colors.white54,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setDialogState(() => keyType = 'private'),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: keyType == 'private'
-                                ? Colors.redAccent.withValues(alpha: 0.15)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: keyType == 'private'
-                                  ? Colors.redAccent
-                                  : Colors.white24,
-                              width: keyType == 'private' ? 1.5 : 1,
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.lock,
-                                color: keyType == 'private'
-                                    ? Colors.redAccent
-                                    : Colors.white54,
-                                size: 18,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Private',
-                                style: TextStyle(
-                                  fontFamily: 'Orbitron',
-                                  color: keyType == 'private'
-                                      ? Colors.redAccent
-                                      : Colors.white54,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: keyController,
-                  maxLines: 5,
-                  onChanged: (_) => setDialogState(() {}),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                  ),
-                  decoration: _dialogInputDecoration(
-                    keyType == 'public' ? 'Public Key' : 'Private Key',
-                    'Paste key here...',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text(
-                'CANCEL',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: Colors.white54,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: (nameController.text.trim().isEmpty ||
-                  keyController.text.trim().isEmpty)
-                  ? null
-                  : () => Navigator.pop(context, true),
-              child: Text(
-                'SAVE',
-                style: TextStyle(
-                  fontFamily: 'Orbitron',
-                  color: (nameController.text.trim().isEmpty ||
-                      keyController.text.trim().isEmpty)
-                      ? Colors.white24
-                      : SecureSphereColors.pacificBlue,
-                ),
-              ),
-            ),
-          ],
         ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white),
+                decoration: _dialogInputDecoration('Contact Name', 'e.g., "John"'),
+              ),
+              const SizedBox(height: 12),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'KEY TYPE',
+                  style: TextStyle(
+                    fontFamily: 'Orbitron',
+                    color: Colors.white54,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => keyType = 'public'),
+                      child: _buildKeyTypeBox('Public', Icons.public, keyType == 'public', Colors.greenAccent),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => keyType = 'private'),
+                      child: _buildKeyTypeBox('Private', Icons.lock, keyType == 'private', Colors.redAccent),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: keyController,
+                maxLines: 5,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontFamily: 'monospace'),
+                decoration: _dialogInputDecoration(
+                  keyType == 'public' ? 'Public Key' : 'Private Key',
+                  'Paste key here...',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('CANCEL', style: TextStyle(fontFamily: 'Orbitron', color: Colors.white54)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('SAVE', style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.pacificBlue)),
+          ),
+        ],
       ),
     );
 
@@ -287,37 +188,51 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
       return;
     }
 
-    if (_contacts.any((c) =>
-    c.name.toLowerCase() == name.toLowerCase() && c.keyType == keyType)) {
+    if (_contacts.any((c) => c.name.toLowerCase() == name.toLowerCase() && c.keyType == keyType)) {
       if (!mounted || _disposed) return;
-      CustomAlert.show(
-        context,
-        message: "A $keyType key named '$name' already exists.",
-        type: 'warning',
-      );
+      CustomAlert.show(context, message: "A $keyType key named '$name' already exists.", type: 'warning');
       return;
     }
 
-    final success = await _storage.addContact(
-      name: name,
-      key: rawKey,
-      keyType: keyType,
-    );
-
+    final success = await _storage.addContact(name: name, key: rawKey, keyType: keyType);
     if (!success) {
       if (!mounted || _disposed) return;
-      CustomAlert.show(
-        context,
-        message: "Could not save. You may have hit the 50-contact limit.",
-        type: 'warning',
-      );
+      CustomAlert.show(context, message: "Could not save. Limit reached.", type: 'warning');
       return;
     }
 
-    await _load();
-
+    await _load(isRefresh: true);
     if (!mounted || _disposed) return;
     CustomAlert.show(context, message: "Contact '$name' saved!", type: 'success');
+  }
+
+  Widget _buildKeyTypeBox(String label, IconData icon, bool isSelected, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: isSelected ? color.withValues(alpha: 0.15) : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isSelected ? color : Colors.white24,
+          width: isSelected ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: isSelected ? color : Colors.white54, size: 18),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Orbitron',
+              color: isSelected ? color : Colors.white54,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _deleteContact(Contact contact) async {
@@ -327,40 +242,20 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
         backgroundColor: SecureSphereColors.prussianBlue,
         title: Text(
           'Delete "${contact.name}"?',
-          style: const TextStyle(
-            fontFamily: 'Orbitron',
-            color: Colors.white,
-            fontSize: 16,
-          ),
+          style: const TextStyle(fontFamily: 'Orbitron', color: Colors.white, fontSize: 16),
         ),
         content: const Text(
           'The key will be removed.',
-          style: TextStyle(
-            fontFamily: 'Orbitron',
-            color: Colors.white70,
-            fontSize: 13,
-          ),
+          style: TextStyle(fontFamily: 'Orbitron', color: Colors.white70, fontSize: 13),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text(
-              'CANCEL',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.white54,
-              ),
-            ),
+            child: const Text('CANCEL', style: TextStyle(fontFamily: 'Orbitron', color: Colors.white54)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'DELETE',
-              style: TextStyle(
-                fontFamily: 'Orbitron',
-                color: Colors.redAccent,
-              ),
-            ),
+            child: const Text('DELETE', style: TextStyle(fontFamily: 'Orbitron', color: Colors.redAccent)),
           ),
         ],
       ),
@@ -371,7 +266,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
 
     try {
       await _storage.deleteContact(contact.id);
-      await _load();
+      await _load(isRefresh: true);
     } catch (e) {
       if (!mounted || _disposed) return;
       CustomAlert.show(context, message: "Delete failed: $e", type: 'error');
@@ -381,13 +276,8 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
   Future<void> _copyKey(Contact contact) async {
     final rawKey = _stripPemHeaders(contact.key);
     await Clipboard.setData(ClipboardData(text: rawKey));
-
     if (!mounted || _disposed) return;
-    CustomAlert.show(
-      context,
-      message: "${contact.name}'s key copied (raw base64)!",
-      type: 'success',
-    );
+    CustomAlert.show(context, message: "${contact.name}'s key copied!", type: 'success');
   }
 
   @override
@@ -403,10 +293,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
   }
 
   Widget _buildLoading() {
-    return const CustomLoader(
-      key: ValueKey('contacts-loader'),
-      state: LoaderState.loading,
-    );
+    return const CustomLoader(key: ValueKey('contacts-loader'), state: LoaderState.loading);
   }
 
   Widget _buildContent() {
@@ -416,7 +303,6 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ADD BUTTON
           SizedBox(
             width: double.infinity,
             height: 52,
@@ -434,24 +320,20 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: SecureSphereColors.pacificBlue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
-
           const SizedBox(height: 16),
 
-          // NEW REFRESH BUTTON
+          // 👇 FIX: Inline Refresh spinner (no screen flash)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () {
-                setState(() => _isLoading = true);
-                _load();
-              },
-              icon: const Icon(Icons.refresh, color: SecureSphereColors.pacificBlue, size: 16),
+              onPressed: _isRefreshing ? null : () => _load(isRefresh: true),
+              icon: _isRefreshing
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SecureSphereColors.pacificBlue))
+                  : const Icon(Icons.refresh, color: SecureSphereColors.pacificBlue, size: 16),
               label: const Text(
                 'REFRESH',
                 style: TextStyle(
@@ -463,7 +345,6 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
               ),
             ),
           ),
-
           const SizedBox(height: 10),
 
           if (_contacts.isEmpty)
@@ -472,11 +353,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
                 padding: EdgeInsets.all(40),
                 child: Text(
                   'No contacts yet.',
-                  style: TextStyle(
-                    fontFamily: 'Orbitron',
-                    color: SecureSphereColors.paleSlate,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 13),
                 ),
               ),
             )
@@ -548,10 +425,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
                           ),
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: color.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(4),
@@ -572,11 +446,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
                       const SizedBox(height: 2),
                       Text(
                         _formatDate(contact.createdAt),
-                        style: const TextStyle(
-                          fontFamily: 'Orbitron',
-                          color: SecureSphereColors.paleSlate,
-                          fontSize: 10,
-                        ),
+                        style: const TextStyle(fontFamily: 'Orbitron', color: SecureSphereColors.paleSlate, fontSize: 10),
                       ),
                     ],
                   ),
@@ -587,11 +457,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
                   tooltip: 'Copy key',
                 ),
                 IconButton(
-                  icon: const Icon(
-                    Icons.delete,
-                    color: SecureSphereColors.alertRed,
-                    size: 18,
-                  ),
+                  icon: const Icon(Icons.delete, color: SecureSphereColors.alertRed, size: 18),
                   onPressed: () => _deleteContact(contact),
                   tooltip: 'Delete',
                 ),
@@ -611,12 +477,7 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
               child: SingleChildScrollView(
                 child: SelectableText(
                   rawKey,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 9,
-                    fontFamily: 'monospace',
-                    height: 1.4,
-                  ),
+                  style: const TextStyle(color: Colors.white54, fontSize: 9, fontFamily: 'monospace', height: 1.4),
                   maxLines: 3,
                 ),
               ),
@@ -634,21 +495,12 @@ class _ContactsScreenState extends State<ContactsScreen> with AutomaticKeepAlive
   InputDecoration _dialogInputDecoration(String label, String hint) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(
-        fontFamily: 'Orbitron',
-        color: Colors.white54,
-      ),
+      labelStyle: const TextStyle(fontFamily: 'Orbitron', color: Colors.white54),
       hintText: hint,
-      hintStyle: const TextStyle(
-        fontFamily: 'Orbitron',
-        color: Colors.white30,
-      ),
+      hintStyle: const TextStyle(fontFamily: 'Orbitron', color: Colors.white30),
       filled: true,
       fillColor: SecureSphereColors.inkBlack,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide.none,
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
     );
   }
 }
